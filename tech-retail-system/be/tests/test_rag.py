@@ -319,6 +319,177 @@ class RagTests(TestCase):
         self.provider.assert_not_called()
         self.assertEqual(consult("Có laptop nào dưới 20 triệu cho sinh viên không?")["mode"], "rag")
 
+    def test_requested_five_returns_distinct_products_and_reports_when_fewer_match(self):
+        variants = [self.s["v"]]
+        for i in range(4):
+            product = Product.objects.create(
+                name=f"Laptop ASUS Rẻ {i}",
+                slug=f"laptop-listed-{i}",
+                source_id=f"laptop-listed-{i}",
+                category=self.s["p"].category,
+                brand=self.s["p"].brand,
+            )
+            variants.append(
+                ProductVariant.objects.create(
+                    product=product,
+                    sku=f"LISTED-{i}",
+                    price=4_000_000 + 500_000 * i,
+                    condition="Mới",
+                )
+            )
+        ProductVariant.objects.create(
+            product=self.s["p"], sku="LISTED-DUPLICATE", price=2_000_000, condition="Mới"
+        )
+
+        data = self.client.post(
+            "/api/v1/ai/chat/",
+            {"question": "Cho tôi 5 laptop dưới 15 triệu"},
+            format="json",
+        ).json()
+        self.assertEqual(data["mode"], "lookup")
+        self.assertEqual([p["id"] for p in data["products"]], [v.pk for v in variants])
+        for question in ("Cho tôi 5 laptop đắt nhất", "top 5 laptop đắt nhất"):
+            with self.subTest(question=question):
+                expensive = consult(question)
+                self.assertEqual(expensive["mode"], "lookup")
+                self.assertEqual(
+                    [p["id"] for p in expensive["products"][:-1]],
+                    [v.pk for v in reversed(variants[1:])],
+                )
+                self.assertEqual(len(expensive["products"]), 5)
+                self.assertIn("giảm dần", expensive["answer"])
+        comparison = self.client.post(
+            "/api/v1/ai/chat/",
+            {
+                "question": "Trong các mẫu vừa giới thiệu, mẫu nào rẻ nhất?",
+                "previous_product_ids": [v.pk for v in reversed(variants)],
+            },
+            format="json",
+        )
+        self.assertEqual(comparison.status_code, 200)
+        self.assertEqual([p["id"] for p in comparison.json()["products"]], [variants[0].pk])
+
+        fewer = consult("Cho tôi 5 laptop dưới 5 triệu")
+        self.assertEqual(len(fewer["products"]), 3)
+        self.assertIn("hiện có 3 mẫu", fewer["answer"])
+        self.provider.assert_not_called()
+
+        def choose_five(question, context):
+            self.assertEqual(context["constraints"]["product_limit"], 5)
+            return {
+                "answer": "Bạn có thể tham khảo các mẫu dưới đây.",
+                "variant_ids": [v["id"] for v in context["variants"]],
+                "source_ids": [s["id"] for s in context["sources"]],
+            }
+
+        self.provider.return_value.consult.side_effect = choose_five
+        advice = consult("Gợi ý 5 laptop để học online")
+        self.assertEqual(advice["mode"], "rag")
+        self.assertEqual(len(advice["products"]), 5)
+
+    def test_extreme_ipad_price_returns_one_live_variant_within_the_requested_scope(self):
+        from apps.products.models import Category
+
+        category = Category.objects.create(name="Máy tính bảng", source_key="tablet-cheapest")
+        variants = []
+        for i, (name, price, active) in enumerate(
+            [
+                ("Samsung Galaxy Tab", 14_000_000, True),
+                ("iPad ngừng bán", 2_000_000, False),
+                ("iPad mini", 8_000_000, True),
+                ("iPad Air", 10_000_000, True),
+                ("iPad Pro", 10_000_000, True),
+                ("iPad Pro ngừng bán", 20_000_000, False),
+                ("Samsung Tab cũ", 3_000_000, True),
+            ]
+        ):
+            product = Product.objects.create(
+                name=name,
+                slug=f"tablet-cheapest-{i}",
+                source_id=f"tablet-cheapest-{i}",
+                category=category,
+                brand=self.s["p"].brand,
+            )
+            variants.append(
+                ProductVariant.objects.create(
+                    product=product,
+                    sku=f"CHEAPEST-{i}",
+                    price=price,
+                    condition="Mới",
+                    is_active=active,
+                )
+            )
+        response = self.client.post(
+            "/api/v1/ai/chat/",
+            {"question": "ipad nào rẻ nhất", "product_slug": variants[3].product.slug},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["mode"], "lookup")
+        self.assertEqual([p["id"] for p in data["products"]], [variants[2].pk])
+        self.assertEqual(data["products"][0]["price"], "8000000.00")
+        self.assertIn("iPad mini", data["answer"])
+
+        highest = consult("iPad nào đắt nhất?")
+        self.assertEqual([p["id"] for p in highest["products"]], [variants[3].pk])
+        self.assertIn("giá cao nhất", highest["answer"])
+        short = consult("Đắt nhất?", history=[{"question": "ipad nào rẻ nhất"}])
+        self.assertEqual([p["id"] for p in short["products"]], [variants[3].pk])
+
+        comparison = consult(
+            "Trong các mẫu vừa giới thiệu, mẫu nào rẻ nhất?",
+            previous_product_ids=[variants[4].pk, variants[3].pk],
+        )
+        self.assertEqual([p["id"] for p in comparison["products"]], [variants[3].pk])
+        highest_previous = consult(
+            "Trong các mẫu vừa giới thiệu, mẫu nào đắt nhất?",
+            previous_product_ids=[variants[2].pk, variants[4].pk],
+        )
+        self.assertEqual([p["id"] for p in highest_previous["products"]], [variants[4].pk])
+        self.provider.assert_not_called()
+
+    def test_smartwatch_price_lookup_excludes_audio_in_the_shared_category(self):
+        from apps.products.models import Category
+
+        category = Category.objects.create(
+            name="Âm thanh & Smartwatch", source_key="wearable-price"
+        )
+        variants = []
+        for i, (name, price) in enumerate(
+            [
+                ("Tai nghe cao cấp tương thích Apple Watch", 40_000_000),
+                ("Đồng hồ thông minh Garmin Fenix 9", 30_290_000),
+                ("Đồng hồ thông minh Garmin Fenix 9 Pro", 30_290_000),
+                ("Apple Watch SE", 8_000_000),
+                ("Tai nghe Bluetooth", 1_000_000),
+            ]
+        ):
+            product = Product.objects.create(
+                name=name,
+                slug=f"wearable-price-{i}",
+                source_id=f"wearable-price-{i}",
+                category=category,
+                brand=self.s["p"].brand,
+            )
+            variants.append(
+                ProductVariant.objects.create(
+                    product=product, sku=f"WEARABLE-{i}", price=price, condition="Mới"
+                )
+            )
+
+        for question, expected in (
+            ("smartwatch đắt nhất", variants[1]),
+            ("Đồng hồ thông minh nào rẻ nhất?", variants[3]),
+        ):
+            with self.subTest(question=question):
+                data = self.client.post(
+                    "/api/v1/ai/chat/", {"question": question}, format="json"
+                ).json()
+                self.assertEqual(data["mode"], "lookup")
+                self.assertEqual([p["id"] for p in data["products"]], [expected.pk])
+        self.provider.assert_not_called()
+
     def test_unmatched_gaming_laptop_budget_answers_directly_from_catalog(self):
         ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=2_000_000)
         result = self.client.post(
@@ -382,6 +553,71 @@ class RagTests(TestCase):
         self.s["balance"].on_hand = 0
         self.s["balance"].save()
         self.assertEqual(consult(question)["products"], [])
+        self.provider.assert_not_called()
+
+    def test_coupon_lookup_shows_current_codes_only_after_sign_in(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.orders.models import Coupon
+        from apps.orders.services import create_order
+        from .factories import checkout
+
+        now = timezone.now()
+        current = Coupon.objects.create(
+            code="PUBLIC10",
+            name="Coupon test",
+            discount_type="PERCENT",
+            value=10,
+            max_discount=100_000,
+            min_subtotal=1_000_000,
+            starts_at=now - timedelta(hours=1),
+            ends_at=now + timedelta(hours=1),
+        )
+        exhausted = Coupon.objects.create(
+            code="SOLDOUT",
+            name="Coupon test",
+            discount_type="FIXED",
+            value=100_000,
+            usage_limit=1,
+            starts_at=now - timedelta(hours=1),
+            ends_at=now + timedelta(hours=1),
+        )
+        create_order(
+            checkout(self.s, coupon_code=exhausted.code),
+            self.s["customer"],
+            "coupon-test",
+            "rag-coupon",
+        )
+        Coupon.objects.create(
+            code="EXPIRED",
+            name="Coupon test",
+            discount_type="FIXED",
+            value=100_000,
+            starts_at=now - timedelta(hours=2),
+            ends_at=now - timedelta(hours=1),
+        )
+
+        payload = {"question": "Có mã giảm giá nào không?"}
+        response = self.client.post("/api/v1/ai/chat/", payload, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("đăng nhập", response.json()["answer"])
+        self.assertNotIn(current.code, response.json()["answer"])
+
+        self.client.force_authenticate(self.s["customer"])
+        response = self.client.post("/api/v1/ai/chat/", payload, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        result = response.json()
+        self.assertIn("PUBLIC10", result["answer"])
+        self.assertIn("Giảm 10%, tối đa 100.000đ", result["answer"])
+        self.assertNotIn("EXPIRED", result["answer"])
+        self.assertNotIn("SOLDOUT", result["answer"])
+        self.assertEqual(result["actions"][0]["path"], "/checkout")
+
+        current.is_active = False
+        current.save(update_fields=["is_active"])
+        response = self.client.post("/api/v1/ai/chat/", payload, format="json")
+        self.assertIn("chưa có mã giảm giá", response.json()["answer"])
         self.provider.assert_not_called()
 
     def test_short_confirmation_asks_which_device_without_reusing_old_products(self):

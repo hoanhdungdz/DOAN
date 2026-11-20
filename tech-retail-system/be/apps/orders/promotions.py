@@ -1,7 +1,8 @@
 """Shop discounts are priced on the server, independently of provider promotions."""
 
 from decimal import Decimal, ROUND_DOWN
-from django.db.models import Q
+from django.db.models import Count, F, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from common.errors import BusinessError
 from apps.products.models import ProductVariant
@@ -21,6 +22,23 @@ def active_redemptions(now=None):
                 | Q(order__expires_at__gt=now)
             )
         )
+    )
+
+
+def available_coupons():
+    now = timezone.now()
+    used_slots = (
+        active_redemptions(now)
+        .filter(coupon_id=OuterRef("pk"))
+        .order_by()
+        .values("coupon_id")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    return (
+        Coupon.objects.filter(is_active=True, starts_at__lte=now, ends_at__gt=now)
+        .alias(used_slots=Coalesce(Subquery(used_slots), Value(0)))
+        .filter(usage_limit__gt=F("used_slots"))
     )
 
 

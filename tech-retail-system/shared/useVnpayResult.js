@@ -35,17 +35,31 @@ export default function useVnpayResult(reference, refreshSession) {
       timer,
       order = null,
       queryCount = 0;
+    const controller = new AbortController();
     const started = Date.now(),
       deadline = started + WINDOW_MS;
+    const watchdog = setTimeout(() => {
+      stopped = true;
+      clearTimeout(timer);
+      controller.abort();
+      setState((previous) => ({ ...previous, phase: "unconfirmed" }));
+    }, WINDOW_MS);
     setState({ phase: "verifying", attempt: null, order: null, error: "" });
     const publish = (attempt) => {
       const phase = vnpayOutcome(attempt);
       stopped = phase !== "verifying";
-      setState({ phase, attempt, order, error: "" });
+      if (stopped) clearTimeout(watchdog);
+      setState((previous) => ({
+        phase,
+        attempt,
+        order,
+        error: phase === "verifying" ? previous.error : "",
+      }));
     };
     const onError = (error) => {
       if ([401, 403, 404].includes(error.status)) {
         stopped = true;
+        clearTimeout(watchdog);
         setState({
           phase: "denied",
           attempt: null,
@@ -64,11 +78,15 @@ export default function useVnpayResult(reference, refreshSession) {
       if (!live || stopped || running) return;
       running = true;
       try {
-        let attempt = await api(`payments/vnpay/attempts/${reference}/`);
-        if (!live) return;
+        let attempt = await api(`payments/vnpay/attempts/${reference}/`, {
+          signal: controller.signal,
+        });
+        if (!live || stopped) return;
         if (!order) {
-          order = await api(`my-orders/${attempt.order}/`);
-          if (!live) return;
+          order = await api(`my-orders/${attempt.order}/`, {
+            signal: controller.signal,
+          });
+          if (!live || stopped) return;
         }
         publish(attempt);
         if (
@@ -81,21 +99,17 @@ export default function useVnpayResult(reference, refreshSession) {
           attempt = await api(`payments/vnpay/attempts/${reference}/check/`, {
             method: "POST",
             body: {},
+            signal: controller.signal,
           });
-          if (!live) return;
+          if (!live || stopped) return;
           publish(attempt);
         }
       } catch (error) {
-        if (live) onError(error);
+        if (live && !stopped) onError(error);
       } finally {
         running = false;
-        if (live && !stopped) {
-          if (Date.now() >= deadline) {
-            stopped = true;
-            setState((previous) => ({ ...previous, phase: "unconfirmed" }));
-          } else
-            timer = setTimeout(tick, Math.min(4000, deadline - Date.now()));
-        }
+        if (live && !stopped && Date.now() < deadline)
+          timer = setTimeout(tick, Math.min(4000, deadline - Date.now()));
       }
     };
     const resume = () => {
@@ -110,6 +124,8 @@ export default function useVnpayResult(reference, refreshSession) {
     return () => {
       live = false;
       clearTimeout(timer);
+      clearTimeout(watchdog);
+      controller.abort();
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
     };

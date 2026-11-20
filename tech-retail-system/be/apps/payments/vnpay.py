@@ -411,6 +411,13 @@ def check_attempt(attempt):
             "VNPAY_QUERY_UNAVAILABLE",
             503,
         ) from None
+    # Sandbox may return an unsigned error envelope without any transaction result.
+    if set(data) == {"vnp_ResponseCode", "vnp_Message"} and data["vnp_ResponseCode"] == "99":
+        raise BusinessError(
+            "VNPay tạm thời chưa trả kết quả tra cứu. Vui lòng kiểm tra lại sau.",
+            "VNPAY_QUERY_UNAVAILABLE",
+            503,
+        )
     supplied = data.get("vnp_SecureHash", "")
     if (
         not re.fullmatch(r"[a-fA-F0-9]{128}", supplied)

@@ -7,9 +7,10 @@ import re
 import time
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 from common.errors import BusinessError
+from apps.orders.promotions import available_coupons, coupon_card
 from apps.products.models import ProductVariant, Category, Brand, Product
 from apps.stores.models import Store
 from .index import documents, load_index, normalize
@@ -18,15 +19,47 @@ from .provider import GeminiProvider, normalized_vector, ready
 STOP = set(
     "toi ban muon can cho la va cua co nao nhung mot cac voi de duoc trong giup xem ve nay khong hang san pham may tim".split()
 )
+WATCH_SUBJECTS = ("dong ho thong minh", "dong ho", "smartwatch")
 CATEGORIES = {
     "laptop": ("laptop", "may tinh xach tay"),
     "dien thoai": ("dien thoai", "iphone", "smartphone"),
     "may tinh bang": ("may tinh bang", "ipad", "tablet"),
     "may tinh de ban": ("mac mini", "may tinh de ban", "desktop"),
     "man hinh": ("man hinh pc", "man hinh gaming", "monitor"),
-    "am thanh": ("tai nghe", "loa bluetooth", "dong ho", "smartwatch"),
+    "am thanh": ("tai nghe", "loa bluetooth", *WATCH_SUBJECTS),
     "gia dung": ("tivi", "robot hut bui", "smarthome"),
 }
+DEFAULT_CHAT_PRODUCTS = 3
+MAX_CHAT_PRODUCTS = 5
+PRODUCT_FAMILIES = {"ipad", "iphone", "mac mini", *WATCH_SUBJECTS}
+CATALOG_GROUPS = {
+    "laptop",
+    "may tinh xach tay",
+    "dien thoai",
+    "smartphone",
+    "may tinh bang",
+    "tablet",
+    "may tinh de ban",
+    "desktop",
+    "man hinh pc",
+    "monitor",
+}
+
+
+def _requested_products(question):
+    counts = {"mot": 1, "hai": 2, "ba": 3, "bon": 4, "tu": 4, "nam": 5}
+    subjects = "|".join(sorted({"mau", "san pham", "thiet bi", *PRODUCT_FAMILIES, *CATALOG_GROUPS}))
+    match = re.match(
+        r"^(?:(?:hay )?(?:cho (?:toi|minh)(?: xem)?|tim|liet ke|goi y|dua ra|chon)"
+        r"(?: giup (?:toi|minh))? )?(?:danh sach\s+|top\s*)?"
+        rf"([1-{MAX_CHAT_PRODUCTS}]|{'|'.join(counts)})\s+(?=(?:{subjects})\b)",
+        normalize(question).strip(),
+    )
+    if not match:
+        return None, question
+    number = match[1]
+    subject = re.sub(r"^(?:mau|san pham|thiet bi) (?=\w)", "", match.string[match.end() :])
+    return int(number) if number.isdigit() else counts[number], subject
 
 
 def redact(text):
@@ -169,7 +202,29 @@ def eligible(filters, product_slug=""):
     return qs.distinct().order_by("price", "pk")
 
 
-def ranked_sources(rows, query_vector, question, product_ids, *, policy_only=False):
+def _catalog_subject(variants, subject):
+    if subject in WATCH_SUBJECTS:
+        return variants.filter(
+            Q(product__name__istartswith="Đồng hồ thông minh")
+            | Q(product__name__istartswith="Smartwatch")
+            | Q(product__name__istartswith="Apple Watch")
+            | Q(product__name__istartswith="Samsung Galaxy Watch")
+            | Q(product__name__istartswith="Galaxy Watch")
+        )
+    if subject in PRODUCT_FAMILIES:
+        return variants.filter(product__name__icontains=subject)
+    return variants
+
+
+def ranked_sources(
+    rows,
+    query_vector,
+    question,
+    product_ids,
+    *,
+    policy_only=False,
+    product_limit=DEFAULT_CHAT_PRODUCTS,
+):
     tokens = words(question)
     ranked = []
     for row in rows:
@@ -188,6 +243,13 @@ def ranked_sources(rows, query_vector, question, product_ids, *, policy_only=Fal
         score = similarity + min(0.25, overlap * 0.25) + min(0.15, title_overlap * 0.15)
         ranked.append((score, row))
     ranked.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
+    if product_limit > DEFAULT_CHAT_PRODUCTS and not policy_only:
+        distinct_products = {}
+        for _, row in ranked:
+            if row["kind"] == "product":
+                distinct_products.setdefault(row["ref"], row)
+        if len(distinct_products) >= product_limit:
+            return list(distinct_products.values())[:6]
     sources, per_ref = [], {}
     for _, row in ranked:
         ref = (row["kind"], row["ref"])
@@ -209,6 +271,50 @@ def _navigation(answer, path="", label=""):
         "actions": [{"path": path, "label": label}] if path else [],
         "checked_at": timezone.now().isoformat(),
     }
+
+
+def _coupon_lookup(question, can_view_coupon_codes):
+    if not re.fullmatch(
+        r"(?:(?:hien (?:tai )?)?(?:co|con|con co)|liet ke|cho (?:toi|minh) xem)"
+        r" (?:nhung |cac )?(?:ma giam gia|ma uu dai|voucher|coupon)"
+        r"(?: nao)?(?: (?:dang ap dung|con hieu luc))?(?: khong)?[.!?]?",
+        question.strip(),
+    ):
+        return None
+
+    coupons = available_coupons()
+    label = "Kiểm tra ở bước thanh toán"
+    if not can_view_coupon_codes:
+        answer = (
+            "Cửa hàng đang có mã giảm giá. Hãy đăng nhập để xem mã và kiểm tra điều kiện khi thanh toán."
+            if coupons.exists()
+            else "Hiện cửa hàng chưa có mã giảm giá đang trong thời gian áp dụng và còn lượt."
+        )
+        return _navigation(answer, "/checkout", label)
+
+    active = list(coupons.prefetch_related("categories").order_by("ends_at", "pk")[:6])
+    if not active:
+        return _navigation(
+            "Hiện cửa hàng chưa có mã giảm giá đang trong thời gian áp dụng và còn lượt.",
+            "/checkout",
+            label,
+        )
+    lines = []
+    for coupon in active[:5]:
+        card = coupon_card(coupon, {})
+        terms = f"{card['benefit']}. {card['condition']}"
+        if card["first_order_only"]:
+            terms += ". Chỉ áp dụng cho đơn đầu tiên"
+        lines.append(f"• {card['code']} — {terms}.")
+    intro = "Một số mã giảm giá của cửa hàng" if len(active) > 5 else "Mã giảm giá của cửa hàng"
+    answer = "\n".join(
+        [
+            intro,
+            *lines,
+            "Xem các mã áp dụng được cho giỏ hàng và tài khoản của bạn ở bước thanh toán.",
+        ]
+    )
+    return _navigation(answer, "/checkout", label)
 
 
 def customer_wording(text):
@@ -257,13 +363,13 @@ def _product_cards(variants, filters):
     return cards
 
 
-def _first_products(variants):
+def _first_products(variants, limit=DEFAULT_CHAT_PRODUCTS):
     selected, seen = [], set()
     for variant in variants:
         if variant.product_id not in seen:
             selected.append(variant)
             seen.add(variant.product_id)
-        if len(selected) == 3:
+        if len(selected) == limit:
             break
     return selected
 
@@ -293,7 +399,20 @@ def _no_catalog_matches(filters):
     return {**result, "mode": "lookup"}
 
 
-def _price_lookup(question, filters, product_slug):
+def _catalog_list(variants, filters, requested_count=None, *, descending=False):
+    selected = _first_products(variants, requested_count or DEFAULT_CHAT_PRODUCTS)
+    if not selected:
+        answer = "Chưa tìm thấy mẫu trong danh mục theo điều kiện bạn hỏi."
+    elif requested_count and len(selected) < requested_count:
+        answer = f"Danh mục hiện có {len(selected)} mẫu theo điều kiện bạn hỏi."
+    else:
+        order = "giảm dần" if descending else "tăng dần"
+        answer = f"Đây là các mẫu trong danh mục theo điều kiện bạn hỏi, sắp theo giá {order}."
+    result = _navigation(answer, "/products", "Xem danh mục sản phẩm")
+    return {**result, "mode": "lookup", "products": _product_cards(selected, filters)}
+
+
+def _price_lookup(question, filters, product_slug, requested_count=None):
     if not filters["category"] or filters["max"] is None:
         return None
     # A full match keeps extra requirements (e.g. weight or study use) on the advice path.
@@ -304,18 +423,63 @@ def _price_lookup(question, filters, product_slug):
         normalize(question).strip(),
     ):
         return None
-    cards = _product_cards(_first_products(eligible(filters, product_slug)), filters)
-    result = _navigation(
-        "Có. Đây là các mẫu trong mức giá bạn hỏi, sắp theo giá tăng dần."
-        if cards
-        else "Chưa tìm thấy mẫu trong mức giá bạn hỏi.",
-        "/products",
-        "Xem danh mục sản phẩm",
-    )
+    return _catalog_list(eligible(filters, product_slug), filters, requested_count)
+
+
+def _extreme_price_lookup(
+    question, filters, search_question, *, previous_models=False, requested_count=None
+):
+    q = normalize(question).strip()
+    subject = None
+    if previous_models:
+        match = re.search(r"\bmau nao (?:gia )?(re|dat) nhat[.!?]?$", q)
+    else:
+        match = re.fullmatch(
+            r"(?:(?:tim(?: giup toi)?|cho toi xem) )?"
+            r"(?:(?P<subject>.+?)(?: nao)? )?(?:gia )?"
+            r"(?P<order>re|dat) nhat(?: la (?:mau )?nao)?[.!?]?",
+            q,
+        )
+        if not match:
+            return None
+        subject = match["subject"]
+        if subject is None or subject == "mau":
+            if not filters["category"]:
+                return _navigation("Bạn muốn xem giá của loại thiết bị nào?")
+            # Recover the product family from the most recent catalog subject in the topic.
+            aliases = "|".join(sorted({alias for group in CATEGORIES.values() for alias in group}))
+            for turn in reversed(normalize(search_question).splitlines()[:-1]):
+                previous_subject = re.search(rf"\b({aliases})\b", turn)
+                if previous_subject:
+                    subject = previous_subject[1]
+                    break
+        elif subject not in CATALOG_GROUPS | PRODUCT_FAMILIES | {"san pham", "thiet bi"}:
+            return None
+        if subject in CATALOG_GROUPS | PRODUCT_FAMILIES and not filters["category"]:
+            return None
+    if not match:
+        return None
+    highest = (match[1] if previous_models else match["order"]) == "dat"
+
+    variants = _catalog_subject(eligible(filters), subject)
+    if highest:
+        variants = variants.order_by("-price", "pk")
+    if requested_count:
+        return _catalog_list(variants, filters, requested_count, descending=highest)
+
+    selected = variants.first()
+    extreme = "cao nhất" if highest else "thấp nhất"
+    if selected:
+        scope = "các mẫu vừa giới thiệu" if previous_models else "danh mục theo yêu cầu của bạn"
+        answer = f"{selected.product.name} có giá {extreme} trong {scope}."
+    else:
+        answer = f"Chưa tìm thấy mẫu phù hợp để xác định giá {extreme}."
+    result = _navigation(answer, "/products", "Xem danh mục sản phẩm")
+    cards = _product_cards([selected], filters) if selected else []
     return {**result, "mode": "lookup", "products": cards}
 
 
-def _catalog_fallback(filters, question, product_slug, policy_only, code):
+def _catalog_fallback(filters, question, product_slug, policy_only, code, requested_count=None):
     notice = (
         "Dịch vụ AI đang tạm hết hạn mức. "
         if code == "AI_QUOTA_EXCEEDED"
@@ -337,8 +501,7 @@ def _catalog_fallback(filters, question, product_slug, policy_only, code):
     variants = eligible(filters, product_slug)
     if re.search(r"\bgaming\b", normalize(question)):
         variants = variants.filter(product__name__icontains="gaming")
-    # Return at most three distinct products; never promote inactive or over-budget items.
-    selected = _first_products(variants)
+    selected = _first_products(variants, requested_count or DEFAULT_CHAT_PRODUCTS)
     if not selected:
         result["answer"] += (
             "Chưa tìm thấy sản phẩm theo các điều kiện lọc đã nhận diện. "
@@ -350,6 +513,8 @@ def _catalog_fallback(filters, question, product_slug, policy_only, code):
         "Dưới đây là kết quả lọc cơ bản từ danh mục, sắp theo giá tăng dần. "
         "Đây chưa phải đánh giá mức phù hợp với nhu cầu sử dụng."
     )
+    if requested_count and len(selected) < requested_count:
+        result["answer"] += f" Tìm được {len(selected)} mẫu theo các điều kiện lọc đã nhận diện."
     if filters["min"] is None and filters["max"] is None:
         result["answer"] += " Bạn dự kiến ngân sách bao nhiêu để tôi lọc tiếp?"
     return result
@@ -414,7 +579,7 @@ def _compare_previous_weights(filters):
     return {**_navigation(answer), "mode": "lookup", "products": _product_cards(variants, filters)}
 
 
-def _capacity_lookup(question, filters, product_slug):
+def _capacity_lookup(question, filters, product_slug, requested_count=None):
     """Serve explicit RAM/SSD lookups directly from the catalog."""
     match = re.fullmatch(
         r"(?:tim(?: giup toi)? |co )?laptop (?:(?:gia )?(?:duoi|toi da|khong qua) "
@@ -489,7 +654,7 @@ def _capacity_lookup(question, filters, product_slug):
         ):
             seen.add(product.pk)
             selected.append(variant)
-        if len(selected) == 3:
+        if len(selected) == (requested_count or DEFAULT_CHAT_PRODUCTS):
             break
     result = _navigation(
         "Các mẫu dưới đây đáp ứng cấu hình đã yêu cầu. Xem giá và tồn kho trên từng thẻ."
@@ -541,11 +706,21 @@ def _live_answer(answer, filters, product_slug):
     }
 
 
-def consult(question, history=None, product_slug="", previous_product_ids=None):
+def consult(
+    question,
+    history=None,
+    product_slug="",
+    previous_product_ids=None,
+    *,
+    can_view_coupon_codes=False,
+):
     deadline = time.monotonic() + settings.GEMINI_REQUEST_BUDGET_SECONDS
     if not ready():
         raise BusinessError("Chức năng tư vấn AI chưa được bật.", "AI_NOT_CONFIGURED", 503)
     q = normalize(question)
+    coupon_lookup = _coupon_lookup(q, can_view_coupon_codes)
+    if coupon_lookup is not None:
+        return coupon_lookup
     if re.fullmatch(r"(?:(?:da|vang),?\s+)?(?:co|da|vang|duoc|ok|dong y)(?:\s+a)?[.!]?", q.strip()):
         return _navigation(
             "Bạn muốn tìm hiểu thiết bị nào? Hãy cho tôi biết loại thiết bị hoặc tên mẫu bạn quan tâm."
@@ -571,6 +746,8 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
             "Tài khoản",
         )
     question = redact(question)
+    requested_count, list_subject = _requested_products(question)
+    product_limit = requested_count or DEFAULT_CHAT_PRODUCTS
     current_filters = criteria(question)
     budget_increase = _budget_increase(question)
     previous_models = bool(
@@ -588,6 +765,7 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
         or bool(
             re.match(
                 r"^(con |vay |so sanh |cai nao|mau nao|loai nao|co mau|re hon|tot hon|"
+                r"(?:gia )?(?:re|dat) nhat\b|"
                 r"(?:duoi|tren|tu|tam|khoang|ngan sach|toi da)\s+\d)",
                 q,
             )
@@ -644,8 +822,25 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
         )
         if context_category != filters["category"]:
             product_slug = ""
-    lookup = _price_lookup(search_question, filters, product_slug) or _capacity_lookup(
-        search_question, filters, product_slug
+    if requested_count and not previous_models:
+        product_slug = ""
+        if list_subject.rstrip(".!?") in {"mau", "san pham", "thiet bi"}:
+            return _catalog_list(eligible(filters), filters, requested_count)
+        subject = list_subject.rstrip(".!?")
+        if filters["category"] and subject in CATALOG_GROUPS | PRODUCT_FAMILIES:
+            variants = _catalog_subject(eligible(filters), subject)
+            return _catalog_list(variants, filters, requested_count)
+    lookup_question = list_subject if requested_count and not history_questions else search_question
+    lookup = (
+        _extreme_price_lookup(
+            list_subject,
+            filters,
+            search_question,
+            previous_models=previous_models,
+            requested_count=requested_count,
+        )
+        or _price_lookup(lookup_question, filters, product_slug, requested_count)
+        or _capacity_lookup(lookup_question, filters, product_slug, requested_count)
     )
     if lookup is not None:
         return lookup
@@ -694,12 +889,14 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
             raise error
         cache.set(pause_key, error.detail.code, timeout=30)
         return _catalog_fallback(
-            filters, search_question, product_slug, policy_only, error.detail.code
+            filters, search_question, product_slug, policy_only, error.detail.code, requested_count
         )
 
     paused = cache.get(pause_key)
     if paused:
-        return _catalog_fallback(filters, search_question, product_slug, policy_only, paused)
+        return _catalog_fallback(
+            filters, search_question, product_slug, policy_only, paused, requested_count
+        )
     provider = GeminiProvider(deadline=deadline)
     product_ids = {v.product_id for v in variants}
     rows = [
@@ -736,9 +933,15 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
         search_question,
         product_ids,
         policy_only=policy_only,
+        product_limit=product_limit,
     )
     source_products = {s["ref"] for s in sources if s["kind"] == "product"}
-    candidates = [v for v in variants if v.product_id in source_products][:8]
+    matching_variants = [v for v in variants if v.product_id in source_products]
+    candidates = (
+        _first_products(matching_variants, limit=8)
+        if product_limit > DEFAULT_CHAT_PRODUCTS
+        else matching_variants[:8]
+    )
     if not sources:
         return _navigation(
             "Tôi chưa tìm thấy thông tin phù hợp. Bạn có thể nêu loại sản phẩm, "
@@ -767,6 +970,7 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
             ),
             "price_and_stock_rendered_by_backend": True,
             "no_matching_products": not candidates,
+            "product_limit": product_limit,
         },
     }
     try:
@@ -787,7 +991,7 @@ def consult(question, history=None, product_slug="", previous_product_ids=None):
             or not text.strip()
             or len(text) > 6000
             or not isinstance(ids, list)
-            or len(ids) > 3
+            or len(ids) > product_limit
             or any(type(ident) is not int or ident not in allowed_variants for ident in ids)
             or not isinstance(source_ids, list)
             or len(source_ids) > 8

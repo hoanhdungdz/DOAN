@@ -124,9 +124,9 @@ export default function ProductChat() {
             history,
             product_slug: slug,
             ...(previousProducts && {
-              previous_product_ids: previousProducts
-                .slice(0, 3)
-                .map((product) => product.id),
+              previous_product_ids: previousProducts.map(
+                (product) => product.id,
+              ),
             }),
           },
         }),
@@ -317,9 +317,12 @@ export default function ProductChat() {
                     )}
                     {message.actions
                       ?.filter((action) =>
-                        ["/orders", "/profile", "/products"].includes(
-                          action.path,
-                        ),
+                        [
+                          "/orders",
+                          "/profile",
+                          "/products",
+                          "/checkout",
+                        ].includes(action.path),
                       )
                       .map((action) => (
                         <Link

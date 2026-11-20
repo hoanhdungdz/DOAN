@@ -209,7 +209,10 @@ test("return query alone cannot mark an order paid", async () => {
       </MemoryRouter>,
     ),
   );
-  expect(api).toHaveBeenCalledWith(`payments/vnpay/attempts/${ref}/`);
+  expect(api).toHaveBeenCalledWith(
+    `payments/vnpay/attempts/${ref}/`,
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
   expect(container.textContent).not.toContain("Đã nhận xác nhận thanh toán");
   expect(container.textContent).toContain("sau khi nhận xác nhận từ VNPay");
 });

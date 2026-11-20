@@ -216,6 +216,18 @@ class VnpayTests(TestCase):
             self.query(attempt, self.query_response(attempt, vnp_ResponseCode="91"))[0].status_code,
             503,
         )
+        self.assertEqual(
+            self.query(attempt, {"vnp_ResponseCode": "99", "vnp_Message": "Unknown error"})[
+                0
+            ].status_code,
+            503,
+        )
+        self.assertEqual(
+            self.query(attempt, {"vnp_ResponseCode": "00", "vnp_Message": "Success"})[
+                0
+            ].status_code,
+            502,
+        )
         import requests
 
         with patch("apps.payments.vnpay.requests.post", side_effect=requests.Timeout):

@@ -78,7 +78,14 @@ test("return page automatically queries VNPay and displays success without press
         : attempt,
   );
   await render();
-  expect(api).toHaveBeenCalledWith(checkPath, { method: "POST", body: {} });
+  expect(api).toHaveBeenCalledWith(
+    checkPath,
+    expect.objectContaining({
+      method: "POST",
+      body: {},
+      signal: expect.any(AbortSignal),
+    }),
+  );
   expect(heading()).toBe("Thanh toán thành công");
   expect(container.textContent).toContain("987654");
   expect(container.querySelector('a[href="/orders/9"]')).not.toBeNull();
@@ -125,7 +132,8 @@ test("delayed IPN can finish polling even when QueryDR is temporarily unavailabl
     return reads > 1 ? confirmed() : attempt;
   });
   await render();
-  expect(heading()).toBe("Đang xác nhận thanh toán");
+  expect(heading()).toBe("Chưa nhận được xác nhận từ VNPay");
+  expect(container.querySelector(".vnpay-result-icon.spin")).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(4000));
   expect(heading()).toBe("Thanh toán thành công");
   expect(queries()).toHaveLength(1);
@@ -148,6 +156,26 @@ test("bounded automatic recovery times out honestly and never starts a new payme
   await act(async () => retry.click());
   expect(heading()).toBe("Thanh toán thành công");
 });
+test("a stalled QueryDR stops at the deadline and ignores a late response", async () => {
+  let finish;
+  api.mockImplementation(async (path) =>
+    path === "my-orders/9/"
+      ? order
+      : path === checkPath
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : attempt,
+  );
+  await render();
+  const signal = queries()[0][1].signal;
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  expect(signal.aborted).toBe(true);
+  expect(heading()).toBe("Chưa nhận được kết quả thanh toán");
+  await act(async () => finish(confirmed()));
+  expect(heading()).toBe("Chưa nhận được kết quả thanh toán");
+});
+
 test("a failed verified transaction is a result page rather than another checkout", async () => {
   attempt = { ...attempt, status: "FAILED" };
   await render();

@@ -79,6 +79,12 @@ const states = {
   ],
 };
 
+const waitingAfterError = [
+  "Chưa nhận được xác nhận từ VNPay",
+  "Hệ thống đang tự thử lại. Nếu bạn đã thanh toán, vui lòng không thanh toán lại.",
+  CircleAlert,
+];
+
 function PaymentResult({ reference, refreshSession }) {
   const { phase, attempt, order, error, retry } = useVnpayResult(
     reference,
@@ -91,14 +97,14 @@ function PaymentResult({ reference, refreshSession }) {
         <Link to="/login?next=%2Forders">Đăng nhập tài khoản đã đặt đơn</Link>
       </section>
     );
-  const [title, description, Icon] = states[phase];
+  const waiting = phase === "verifying" && !error;
+  const [title, description, Icon] =
+    phase === "verifying" && error ? waitingAfterError : states[phase];
   const success = phase === "success",
     hasPromotion = Number(attempt?.promotion_amount) > 0;
   return (
     <section className={`panel vnpay-result-card ${phase}`}>
-      <div
-        className={`vnpay-result-icon ${phase === "verifying" ? "spin" : ""}`}
-      >
+      <div className={`vnpay-result-icon \${waiting ? "spin" : ""}`}>
         <Icon size={46} strokeWidth={1.7} aria-hidden="true" />
       </div>
       <span className="eyebrow">KẾT QUẢ THANH TOÁN VNPAY</span>
@@ -106,7 +112,7 @@ function PaymentResult({ reference, refreshSession }) {
         <h1>{title}</h1>
         <p className="subtle">{description}</p>
       </div>
-      {phase === "verifying" && (
+      {waiting && (
         <p className="fine">
           Đơn hàng chỉ được ghi nhận đã thanh toán sau khi nhận xác nhận từ
           VNPay.

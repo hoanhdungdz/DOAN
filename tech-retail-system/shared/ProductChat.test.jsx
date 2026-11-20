@@ -250,7 +250,7 @@ test("disabled AI cannot send and only approved action and product paths become 
   );
 });
 
-test("private-order guidance links only to local approved destinations", async () => {
+test("chat guidance links only to local approved destinations", async () => {
   api.mockImplementation((path) =>
     Promise.resolve(
       path === "features/"
@@ -263,6 +263,7 @@ test("private-order guidance links only to local approved destinations", async (
             ],
             actions: [
               { path: "/orders", label: "Đơn hàng của tôi" },
+              { path: "/checkout", label: "Kiểm tra ở bước thanh toán" },
               { path: "https://evil.invalid", label: "Bad" },
             ],
           },
@@ -272,5 +273,6 @@ test("private-order guidance links only to local approved destinations", async (
   await open();
   await send("Đơn của tôi đâu?");
   expect(container.querySelector('a[href="/orders"]')).not.toBeNull();
+  expect(container.querySelector('a[href="/checkout"]')).not.toBeNull();
   expect(container.querySelector('a[href^="https:"]')).toBeNull();
 });

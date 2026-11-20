@@ -8,7 +8,7 @@ from common.schema import FeatureSerializer, ErrorSerializer
 from apps.products.api import VariantSerializer
 from .services import retrieve
 from .provider import ready
-from .rag import consult
+from .rag import MAX_CHAT_PRODUCTS, consult
 from apps.accounts.google_login import google_ready
 from apps.accounts.facebook_login import facebook_ready
 from apps.payments.vnpay import ready as vnpay_ready
@@ -54,7 +54,7 @@ class ChatInput(serializers.Serializer):
     product_slug = serializers.SlugField(max_length=250, required=False, allow_blank=True)
     previous_product_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
-        max_length=3,
+        max_length=MAX_CHAT_PRODUCTS,
         required=False,
     )
 
@@ -94,6 +94,8 @@ class ChatView(APIView):
     def post(self, request):
         s = ChatInput(data=request.data)
         s.is_valid(raise_exception=True)
-        response = Response(consult(**s.validated_data))
+        response = Response(
+            consult(**s.validated_data, can_view_coupon_codes=request.user.is_authenticated)
+        )
         response["Cache-Control"] = "no-store"
         return response

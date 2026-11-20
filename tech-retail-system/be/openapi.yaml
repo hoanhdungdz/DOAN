@@ -9763,7 +9763,7 @@ components:
           pattern: ^[-a-zA-Z0-9_]+$
         previous_product_ids:
           type: array
-          maxItems: 3
+          maxItems: 5
           items:
             type: integer
             format: int64
