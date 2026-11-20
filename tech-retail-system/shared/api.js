@@ -54,7 +54,10 @@ export async function initCsrf() {
   // Share an in-flight refresh so concurrent initial requests do not race to
   // create different CSRF cookies in the same tab.
   if (!csrfRequest) {
-    csrfRequest = api("auth/csrf/", { cache: "no-store" })
+    csrfRequest = api("auth/csrf/", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    })
       .then((data) => {
         if (typeof data?.csrfToken !== "string" || !data.csrfToken) {
           throw new Error(

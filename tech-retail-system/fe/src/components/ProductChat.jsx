@@ -53,7 +53,7 @@ export default function ProductChat() {
     if (!open) return;
     let live = true;
     setFeature({ loading: true, enabled: false, error: "" });
-    api("features/")
+    api("features/", { signal: AbortSignal.timeout(10000) })
       .then((data) => {
         if (live)
           setFeature({
@@ -85,10 +85,13 @@ export default function ProductChat() {
       version = ++generation.current,
       account = identity;
     flight.current = controller;
-    const history = messages
-      .filter(
-        (item) => !item.error && !item.pending && item.mode !== "guidance",
-      )
+    const completed = messages.filter(
+      (item) => !item.error && !item.pending && item.mode !== "guidance",
+    );
+    const previousProducts = completed.findLast(
+      (item) => item.products?.length,
+    )?.products;
+    const history = completed
       .slice(-3)
       .map((item) => ({ question: item.question }));
     setQuestion("");
@@ -98,12 +101,37 @@ export default function ProductChat() {
     );
     const slug =
       location.pathname.match(/^\/products\/([a-zA-Z0-9_-]+)\/?$/)?.[1] || "";
+    let timeout;
     try {
-      const data = await api("ai/chat/", {
-        method: "POST",
-        signal: controller.signal,
-        body: { question: q, history, product_slug: slug },
+      const stopWaiting = new Promise((_, reject) => {
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(controller.signal.reason),
+          { once: true },
+        );
+        timeout = setTimeout(() => {
+          controller.abort(
+            new Error("Máy chủ phản hồi quá chậm. Bạn có thể thử lại câu hỏi."),
+          );
+        }, 65000);
       });
+      const data = await Promise.race([
+        api("ai/chat/", {
+          method: "POST",
+          signal: controller.signal,
+          body: {
+            question: q,
+            history,
+            product_slug: slug,
+            ...(previousProducts && {
+              previous_product_ids: previousProducts
+                .slice(0, 3)
+                .map((product) => product.id),
+            }),
+          },
+        }),
+        stopWaiting,
+      ]);
       if (version === generation.current && account === currentIdentity.current)
         setMessages((items) =>
           items.map((item) =>
@@ -124,6 +152,7 @@ export default function ProductChat() {
           ),
         );
     } finally {
+      clearTimeout(timeout);
       if (version === generation.current) {
         flight.current = null;
         setBusy(false);
@@ -206,6 +235,11 @@ export default function ProductChat() {
                     {message.mode === "catalog" && (
                       <p className="fine" role="status">
                         Tra cứu danh mục · Tư vấn AI tạm ngừng
+                      </p>
+                    )}
+                    {message.mode === "lookup" && (
+                      <p className="fine" role="status">
+                        Tra cứu danh mục
                       </p>
                     )}
                     <p
@@ -332,10 +366,6 @@ export default function ProductChat() {
               <Send size={17} />
             </button>
           </form>
-          <small className="fine">
-            AI có thể nhầm. Không gửi mật khẩu, OTP hoặc thông tin ngân hàng.
-            Hội thoại chỉ lưu trong trang này.
-          </small>
         </section>
       )}
     </>

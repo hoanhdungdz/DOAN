@@ -1,7 +1,9 @@
 import copy
 import json
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import Mock, patch
 from django.core.cache import cache
 from django.test import TestCase, SimpleTestCase, override_settings
@@ -33,10 +35,12 @@ class ProviderTests(SimpleTestCase):
         self.assertEqual(post.call_args.kwargs["headers"]["x-goog-api-key"], "test-only-key")
         self.assertFalse(post.call_args.kwargs["allow_redirects"])
         self.assertEqual(
-            post.call_args_list[0].kwargs["json"]["requests"][0]["taskType"], "RETRIEVAL_DOCUMENT"
+            post.call_args_list[0].kwargs["json"]["requests"][0]["content"]["parts"][0]["text"],
+            "public document",
         )
         self.assertEqual(
-            post.call_args.kwargs["json"]["requests"][0]["taskType"], "RETRIEVAL_QUERY"
+            post.call_args.kwargs["json"]["requests"][0]["content"]["parts"][0]["text"],
+            "task: search result | query: question",
         )
         unavailable = Mock(status_code=503, content=b"unavailable")
         with (
@@ -95,7 +99,7 @@ class ProviderTests(SimpleTestCase):
                     GeminiProvider().consult("question", {})
 
 
-@override_settings(GEMINI_ENABLED=True, GEMINI_API_KEY="test-only-key")
+@override_settings(GEMINI_ENABLED=True, GEMINI_API_KEY="test-only-key", RAG_ANSWER_CACHE_SECONDS=0)
 class RagTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -225,15 +229,175 @@ class RagTests(TestCase):
         self.assertEqual(len(result["products"][0]["stock"]), 1)
         self.assertEqual(result["products"][0]["stock"][0]["available"], 8)
 
+    @override_settings(RAG_ANSWER_CACHE_SECONDS=300)
+    def test_answer_cache_skips_provider_but_keeps_price_and_stock_live(self):
+        question = "Laptop dưới 20 triệu ở Cầu Giấy"
+        first = consult(question)
+        self.provider.reset_mock()
+        ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=990000)
+        self.s["balance"].on_hand = 4
+        self.s["balance"].save()
+        second = consult(question)
+        self.provider.assert_not_called()
+        self.assertEqual(second["mode"], "rag")
+        self.assertEqual(second["answer"], first["answer"])
+        self.assertEqual(second["products"][0]["price"], "990000.00")
+        self.assertEqual(second["products"][0]["stock"][0]["available"], 4)
+
+    @override_settings(RAG_ANSWER_CACHE_SECONDS=300)
+    def test_cached_answer_invalidates_when_specs_or_budget_eligibility_change(self):
+        question = "Laptop dưới 2 triệu ở Cầu Giấy"
+        consult(question)
+        Product.objects.filter(pk=self.s["p"].pk).update(raw_specs="RAM: 32GB")
+        consult(question)
+        self.assertEqual(self.provider.return_value.consult.call_count, 2)
+        ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=3000000)
+        result = consult(question)
+        self.assertEqual(result["mode"], "lookup")
+        self.assertEqual(result["products"], [])
+        self.assertEqual(self.provider.return_value.consult.call_count, 2)
+
+    @override_settings(RAG_ANSWER_CACHE_SECONDS=300)
+    def test_answer_cache_expires_after_five_minutes(self):
+        question = "Laptop dưới 20 triệu ở Cầu Giấy"
+        consult(question)
+        future = time.time() + 301
+        with patch("django.core.cache.backends.locmem.time.time", return_value=future):
+            consult(question)
+        self.assertEqual(self.provider.return_value.consult.call_count, 2)
+
+    @override_settings(RAG_ANSWER_CACHE_SECONDS=300)
+    def test_cache_does_not_reuse_other_questions_branches_or_followup_history(self):
+        consult("Laptop dưới 20 triệu ở Cầu Giấy")
+        consult("Laptop dưới 20 triệu ở Thanh Xuân")
+        consult("Laptop dưới 10 triệu ở Cầu Giấy")
+        consult("Còn mẫu nào?", [{"question": "Laptop dưới 20 triệu ở Cầu Giấy"}])
+        self.assertEqual(self.provider.return_value.consult.call_count, 4)
+
+    @override_settings(RAG_ANSWER_CACHE_SECONDS=300)
+    def test_failure_is_not_cached_as_a_successful_answer(self):
+        normal = self.provider.return_value.consult.side_effect
+        self.provider.return_value.consult.side_effect = BusinessError(
+            "unavailable", "AI_PROVIDER_UNAVAILABLE", 503
+        )
+        self.assertEqual(consult("Tư vấn laptop dưới 2 triệu")["mode"], "catalog")
+        self.provider.return_value.consult.side_effect = normal
+        # Bypass the short circuit breaker without deleting any answer cache.
+        with patch("apps.ai_consultation.rag.cache.get", return_value=None):
+            self.assertEqual(consult("Tư vấn laptop dưới 2 triệu")["mode"], "rag")
+
+    @override_settings(RAG_ANSWER_CACHE_SECONDS=300)
+    def test_invalid_generation_is_never_cached(self):
+        self.provider.return_value.consult.side_effect = None
+        self.provider.return_value.consult.return_value = {
+            "answer": "bad",
+            "variant_ids": [999999],
+            "source_ids": [],
+        }
+        for _ in range(2):
+            with self.assertRaises(BusinessError):
+                consult("Tư vấn laptop dưới 20 triệu")
+        self.assertEqual(self.provider.return_value.consult.call_count, 2)
+
     def test_budget_and_branch_do_not_leak_ineligible_variants(self):
         ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=30_000_000)
         result = consult("laptop dưới 20 triệu ở Cầu Giấy")
         self.assertEqual(result["products"], [])
-        self.assertEqual(self.provider.return_value.consult.call_args.args[1]["variants"], [])
+        self.provider.assert_not_called()
         self.s["a"].is_active = False
         self.s["a"].save()
         result = consult("laptop còn hàng")
         self.assertEqual(result["products"], [])
+
+    def test_price_lookup_returns_current_strict_budget_matches_without_gemini(self):
+        question = "Có laptop nào dưới 15 triệu không?"
+        result = self.client.post("/api/v1/ai/chat/", {"question": question}, format="json").json()
+        self.assertEqual(result["mode"], "lookup")
+        self.assertEqual([p["id"] for p in result["products"]], [self.s["v"].pk])
+        ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=15_000_000)
+        self.assertEqual(consult(question)["products"], [])
+        self.provider.assert_not_called()
+        self.assertEqual(consult("Có laptop nào dưới 20 triệu cho sinh viên không?")["mode"], "rag")
+
+    def test_unmatched_gaming_laptop_budget_answers_directly_from_catalog(self):
+        ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=2_000_000)
+        result = self.client.post(
+            "/api/v1/ai/chat/",
+            {"question": "Có laptop gaming mới, RAM 32 GB, giá dưới 2 triệu không?"},
+            format="json",
+        )
+        self.assertEqual(result.status_code, 200)
+        data = result.json()
+        self.assertEqual(data["mode"], "lookup")
+        self.assertIn("dưới 2.000.000 đồng", data["answer"])
+        self.assertEqual(data["products"], [])
+        self.assertEqual(data["sources"], [])
+        self.provider.assert_not_called()
+
+    @override_settings(
+        GEMINI_REQUEST_BUDGET_SECONDS=3, GEMINI_MODEL="first", GEMINI_FALLBACK_MODEL="second"
+    )
+    def test_chat_answers_while_both_generation_connections_are_still_blocked(self):
+        self.provider.side_effect = GeminiProvider
+        unblock = Event()
+
+        def blocked(*args, **kwargs):
+            unblock.wait(10)
+            return Mock(status_code=503)
+
+        with patch("apps.ai_consultation.provider.requests.post", side_effect=blocked) as post:
+            try:
+                start = time.monotonic()
+                response = self.client.post(
+                    "/api/v1/ai/chat/", {"question": "Laptop cho sinh viên"}
+                )
+                self.assertLess(time.monotonic() - start, 5)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["mode"], "catalog")
+                self.assertTrue(response.json()["products"])
+                self.assertEqual(post.call_count, 2)
+            finally:
+                unblock.set()
+
+    def test_laptop_capacity_lookup_uses_live_catalog_without_provider(self):
+        question = (
+            "Tìm laptop dưới 20 triệu, RAM ít nhất 16 GB, SSD từ 512 GB và còn hàng tại Cầu Giấy."
+        )
+        for storage in ("256GB SSD, nâng cấp tối đa 1TB", "1TB HDD + 256GB SSD", ""):
+            with self.subTest(storage=storage):
+                Product.objects.filter(pk=self.s["p"].pk).update(
+                    raw_specs=f"Dung lượng RAM: 16GB | Ổ cứng: {storage}"
+                )
+                result = consult(question)
+                self.assertEqual(result["mode"], "lookup")
+                self.assertEqual(result["products"], [])
+
+        Product.objects.filter(pk=self.s["p"].pk).update(
+            raw_specs="Dung lượng RAM: 16GB | Ổ cứng: 512GB PCIe NVMe SSD"
+        )
+        result = consult(question)
+        self.assertEqual([card["id"] for card in result["products"]], [self.s["v"].pk])
+        self.assertEqual(result["products"][0]["price"], "1234000.00")
+        self.assertEqual(result["products"][0]["stock"][0]["available"], 10)
+        self.s["balance"].on_hand = 0
+        self.s["balance"].save()
+        self.assertEqual(consult(question)["products"], [])
+        self.provider.assert_not_called()
+
+    def test_short_confirmation_asks_which_device_without_reusing_old_products(self):
+        result = self.client.post(
+            "/api/v1/ai/chat/",
+            {
+                "question": "có",
+                "history": [{"question": "Thời tiết hôm nay thế nào?"}],
+                "previous_product_ids": [self.s["v"].pk],
+            },
+            format="json",
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("Bạn muốn tìm hiểu thiết bị nào?", result.json()["answer"])
+        self.assertEqual(result.json()["products"], [])
+        self.provider.assert_not_called()
 
     def test_private_requests_and_secrets_never_reach_provider(self):
         for text in ["kiểm tra đơn hàng của tôi", "mật khẩu của tôi là example", "api key của tôi"]:
@@ -286,6 +450,34 @@ class RagTests(TestCase):
         result = consult("Laptop từ 20 đến 30 triệu")
         self.assertIn("thẻ", result["answer"])
         self.assertEqual(result["products"][0]["price"], "25000000.00")
+
+    def test_missing_price_disclaimer_is_removed_without_losing_specs_or_live_cards(self):
+        def answer(question, context):
+            return {
+                "answer": prose,
+                "variant_ids": [self.s["v"].pk],
+                "source_ids": [
+                    s["id"] for s in context["sources"] if s["id"].startswith("product:")
+                ][:1],
+            }
+
+        self.provider.return_value.consult.side_effect = answer
+        for disclaimer in [
+            "Dữ liệu hiện tại không hiển thị giá cụ thể.",
+            "Tôi chưa có thông tin giá sản phẩm.",
+            "Chưa có dữ liệu giá chính xác.",
+        ]:
+            with self.subTest(disclaimer=disclaimer):
+                prose = disclaimer + " Tuy nhiên, mẫu này có RAM 16GB."
+                result = consult("Tư vấn laptop dưới 15 triệu")
+                self.assertEqual(result["answer"], "Mẫu này có RAM 16GB.")
+                self.assertEqual(result["products"][0]["price"], "1234000.00")
+                self.assertTrue(result["sources"])
+
+        prose = "Dữ liệu hiện tại không hiển thị giá cụ thể."
+        result = consult("Tư vấn laptop dưới 15 triệu")
+        self.assertIn("thẻ", result["answer"])
+        self.assertEqual(len(result["products"]), 1)
 
     def test_removing_money_sentences_does_not_bypass_id_citation_or_markup_validation(self):
         self.provider.return_value.consult.side_effect = None
@@ -378,6 +570,153 @@ class RagTests(TestCase):
         result = consult("Còn mẫu nào dưới 2 triệu?", [{"question": "laptop dưới 20 triệu"}])
         self.assertEqual(result["products"], [])
 
+    def test_office_preference_followup_keeps_category_budget_and_branch(self):
+        question = (
+            "Tôi làm văn phòng, ưu tiên máy nhẹ và pin lâu. "
+            "Hãy chọn 3 mẫu phù hợp nhất và giải thích lý do."
+        )
+        previous = "Có laptop nào dưới 2 triệu còn hàng ở Cầu Giấy không?"
+        result = consult(question, [{"question": previous}])
+        self.assertEqual(result["mode"], "rag")
+        prompt, context = self.provider.return_value.consult.call_args.args
+        self.assertIn(previous, prompt)
+        self.assertIn(question, prompt)
+        self.assertTrue(context["constraints"]["budget_applied"])
+        self.assertTrue(context["constraints"]["branch_applied"])
+        self.assertEqual([p["id"] for p in result["products"]], [self.s["v"].pk])
+
+        self.provider.return_value.consult.side_effect = BusinessError(
+            "unavailable", "AI_PROVIDER_UNAVAILABLE", 503
+        )
+        result = consult(question, [{"question": previous}])
+        self.assertEqual(result["mode"], "catalog")
+        self.assertTrue(result["products"])
+        self.assertNotIn("Bạn muốn tìm laptop", result["answer"])
+        ProductVariant.objects.filter(pk=self.s["v"].pk).update(price=3_000_000)
+        self.assertEqual(consult(question, [{"question": previous}])["products"], [])
+
+    def test_relative_budget_follows_latest_category_and_carries_into_brand_followup(self):
+        from apps.products.models import Category
+
+        tablet = Category.objects.create(name="Máy tính bảng", source_key="tablet-budget")
+        expected = None
+        for i, price in enumerate((12_000_000, 13_000_000, 15_000_000)):
+            product = Product.objects.create(
+                name=f"Máy tính bảng ASUS {i}",
+                slug=f"tablet-budget-{i}",
+                source_id=f"tablet-budget-{i}",
+                brand=self.s["p"].brand,
+                category=tablet,
+            )
+            variant = ProductVariant.objects.create(
+                product=product, sku=f"TABLET-BUDGET-{i}", price=price, condition="Mới"
+            )
+            if i == 0:
+                expected = variant.pk
+
+        question = "Nếu tăng ngân sách thêm 3 triệu thì có lựa chọn nào tốt hơn?"
+        history = [
+            {"question": "Laptop dưới 20 triệu còn hàng tại Cầu Giấy"},
+            {"question": "Có máy tính bảng nào phù hợp để học và ghi chú dưới 10 triệu không?"},
+            {"question": "Trong các mẫu vừa giới thiệu, mẫu nào nhẹ nhất?"},
+        ]
+        for text, prior in (
+            (question, history),
+            ("Còn mẫu nào của ASUS không?", [*history[1:], {"question": question}]),
+        ):
+            with self.subTest(question=text):
+                result = consult(text, history=prior)
+                self.assertEqual([card["id"] for card in result["products"]], [expected])
+                prompt, context = self.provider.return_value.consult.call_args.args
+                self.assertNotIn("Laptop dưới 20 triệu", prompt)
+                self.assertTrue(context["constraints"]["budget_applied"])
+                self.assertFalse(context["constraints"]["branch_applied"])
+                self.assertEqual([v["id"] for v in context["variants"]], [expected])
+
+        self.provider.reset_mock()
+        result = consult(question, history=[{"question": "Tìm máy tính bảng để ghi chú"}])
+        self.assertIn("ngân sách ban đầu", result["answer"])
+        self.assertEqual(result["products"], [])
+        self.provider.assert_not_called()
+
+        ProductVariant.objects.filter(pk=expected).update(price=13_000_000)
+        response = self.client.post(
+            "/api/v1/ai/chat/",
+            {
+                "question": "Còn mẫu nào của ASUS không?",
+                "history": [*history[1:], {"question": question}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["mode"], "lookup")
+        self.assertEqual(result["products"], [])
+        self.assertEqual(result["sources"], [])
+        self.assertIn("máy tính bảng của ASUS", result["answer"])
+        self.assertIn("dưới 13.000.000 đồng", result["answer"])
+        self.provider.assert_not_called()
+
+    def test_lightest_uses_only_previously_shown_variants_and_catalog_weights(self):
+        from apps.products.models import Category, ProductSpecification, SpecificationDefinition
+
+        tablet = Category.objects.create(name="Máy tính bảng", source_key="tablet")
+        watch = Category.objects.create(name="Âm thanh & Smartwatch", source_key="watch")
+        definition = SpecificationDefinition.objects.create(name="Trọng lượng")
+        variants = []
+        for i, (category, weight, unit) in enumerate(
+            [(tablet, "0,45", "kg"), (tablet, "520 g", ""), (watch, "36 g", "")]
+        ):
+            product = Product.objects.create(
+                name=f"{category.name} {i}",
+                slug=f"comparison-{i}",
+                source_id=f"comparison-{i}",
+                brand=self.s["p"].brand,
+                category=category,
+            )
+            variants.append(
+                ProductVariant.objects.create(
+                    product=product, sku=f"COMPARISON-{i}", price=2_000_000, condition="Mới"
+                )
+            )
+            ProductSpecification.objects.create(
+                product=product, definition=definition, value=weight, unit=unit
+            )
+        question = "Trong các mẫu vừa giới thiệu, mẫu nào nhẹ nhất?"
+        payload = {
+            "question": question,
+            "history": [
+                {"question": "Tôi cần laptop làm văn phòng"},
+                {"question": "Có máy tính bảng nào phù hợp để học và ghi chú dưới 10 triệu không?"},
+            ],
+            "previous_product_ids": [v.pk for v in variants[:2]],
+        }
+        data = self.client.post("/api/v1/ai/chat/", payload, format="json").json()
+        self.assertEqual(data["mode"], "lookup")
+        self.assertEqual([p["id"] for p in data["products"]], payload["previous_product_ids"])
+        self.assertIn("Máy tính bảng 0 nhẹ nhất", data["answer"])
+        self.assertIn("450 g", data["answer"])
+
+        ProductSpecification.objects.filter(product=variants[1].product).delete()
+        data = self.client.post("/api/v1/ai/chat/", payload, format="json").json()
+        self.assertIn("chưa có đủ thông tin trọng lượng", data["answer"])
+        self.assertEqual([p["id"] for p in data["products"]], payload["previous_product_ids"])
+
+        data = consult(question, history=payload["history"])
+        self.assertEqual(data["products"], [])
+        self.assertIn("Bạn muốn so sánh những mẫu nào?", data["answer"])
+        self.provider.assert_not_called()
+
+    def test_policy_question_does_not_inherit_office_product_context(self):
+        result = consult(
+            "Tôi làm văn phòng, chính sách bảo hành như thế nào?",
+            [{"question": "laptop dưới 2 triệu"}],
+        )
+        prompt, context = self.provider.return_value.consult.call_args.args
+        self.assertNotIn("laptop dưới 2 triệu", prompt)
+        self.assertEqual(result["products"], [])
+        self.assertTrue(all(s["id"].startswith("policy:") for s in context["sources"]))
+
     def test_explicit_brand_and_new_category_override_page_context(self):
         from apps.products.models import Brand, Category
 
@@ -461,18 +800,38 @@ class RagTests(TestCase):
                 self.assertEqual(data["products"][0]["stock"][0]["available"], 10)
                 self.assertTrue(data["actions"])
 
-    def test_embedding_and_index_provider_failures_also_use_catalog(self):
+    def test_query_embedding_timeout_uses_live_keywords_and_still_calls_generation(self):
+        builder = Mock()
+        builder.embed.side_effect = lambda texts: [vector() for _ in texts]
+        sync_index(documents(), builder)
         self.provider.return_value.embed.side_effect = BusinessError(
             "unavailable", "AI_PROVIDER_UNAVAILABLE", 503
         )
-        self.assertEqual(consult("laptop dưới 2 triệu")["mode"], "catalog")
-        self.provider.return_value.consult.assert_not_called()
-        cache.clear()
-        with patch(
-            "apps.ai_consultation.rag.sync_index",
-            side_effect=BusinessError("unavailable", "AI_PROVIDER_UNAVAILABLE", 503),
-        ):
-            self.assertEqual(len(consult("laptop dưới 2 triệu")["products"]), 1)
+        for question in ("tư vấn laptop dưới 2 triệu", "laptop ASUS"):
+            result = consult(question)
+            self.assertEqual(result["mode"], "rag")
+            self.assertEqual(result["products"][0]["id"], self.s["v"].pk)
+        self.provider.return_value.embed.assert_called_once_with(
+            ["tư vấn laptop dưới 2 triệu"], query=True
+        )
+        self.assertEqual(self.provider.return_value.consult.call_count, 2)
+
+    def test_missing_index_answers_from_current_catalog_without_embedding(self):
+        with patch.object(self.provider.return_value, "embed", side_effect=AssertionError):
+            result = consult("laptop ASUS dưới 2 triệu")
+        self.assertEqual(result["mode"], "rag")
+        self.assertEqual(result["products"][0]["id"], self.s["v"].pk)
+        self.assertFalse(Path(self.directory.name, "index.json").exists())
+
+    def test_changed_document_never_uses_stale_index_text(self):
+        builder = Mock()
+        builder.embed.side_effect = lambda texts: [vector() for _ in texts]
+        sync_index(documents(), builder)
+        Product.objects.filter(pk=self.s["p"].pk).update(raw_specs="RAM: 64GB")
+        result = consult("laptop ASUS RAM 64GB")
+        excerpts = " ".join(s["excerpt"] for s in result["sources"])
+        self.assertIn("64GB", excerpts)
+        self.assertNotIn("16GB", excerpts)
 
     def test_fallback_rechecks_budget_stock_visibility_and_branch(self):
         self.provider.return_value.consult.side_effect = BusinessError(
@@ -509,7 +868,7 @@ class RagTests(TestCase):
         # Once the short pause has expired, normal RAG is tried again.
         cache.clear()
         self.provider.return_value.consult.side_effect = normal_answer
-        self.assertEqual(consult("laptop dưới 2 triệu")["mode"], "rag")
+        self.assertEqual(consult("tư vấn laptop dưới 2 triệu")["mode"], "rag")
         self.assertEqual(self.provider.return_value.consult.call_count, 2)
 
     def test_outage_does_not_invent_policies_or_guess_category_or_bypass_validation(self):

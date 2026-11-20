@@ -211,6 +211,12 @@ paths:
       - cookieAuth: []
       - {}
       responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+          description: ''
         '503':
           content:
             application/json:
@@ -9749,11 +9755,101 @@ components:
         history:
           type: array
           items:
-            type: object
-            additionalProperties: {}
-          maxItems: 10
+            $ref: '#/components/schemas/HistoryItemRequest'
+          maxItems: 6
+        product_slug:
+          type: string
+          maxLength: 250
+          pattern: ^[-a-zA-Z0-9_]+$
+        previous_product_ids:
+          type: array
+          maxItems: 3
+          items:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9223372036854775807
       required:
       - question
+    ChatProduct:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        sku:
+          type: string
+        path:
+          type: string
+        image:
+          type: string
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,16}(?:\.\d{0,2})?$
+        condition:
+          type: string
+        warranty_months:
+          type: integer
+        stock:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - condition
+      - id
+      - image
+      - name
+      - path
+      - price
+      - sku
+      - stock
+      - warranty_months
+    ChatResponse:
+      type: object
+      properties:
+        answer:
+          type: string
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatProduct'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatSource'
+        actions:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        mode:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+      required:
+      - actions
+      - answer
+      - checked_at
+      - mode
+      - products
+      - sources
+    ChatSource:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        excerpt:
+          type: string
+      required:
+      - excerpt
+      - id
+      - title
     CheckoutItemRequest:
       type: object
       properties:
@@ -10344,6 +10440,18 @@ components:
       - id
       - order
       - status
+    HistoryItemRequest:
+      type: object
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        answer:
+          type: string
+          maxLength: 6000
+      required:
+      - question
     HistoryRequest:
       type: object
       properties:

@@ -154,6 +154,14 @@ GEMINI_ENABLED = flag("GEMINI_ENABLED")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "").strip() or "gemini-embedding-2"
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite").strip()
+GEMINI_REQUEST_BUDGET_SECONDS = max(
+    5, min(60, float(os.getenv("GEMINI_REQUEST_BUDGET_SECONDS", "30")))
+)
+GEMINI_MODEL_TIMEOUT_SECONDS = max(
+    2, min(30, float(os.getenv("GEMINI_MODEL_TIMEOUT_SECONDS", "12")))
+)
+RAG_ANSWER_CACHE_SECONDS = max(0, min(3600, int(os.getenv("RAG_ANSWER_CACHE_SECONDS", "300"))))
 RAG_INDEX_PATH = BASE_DIR.parent / ".runtime" / "rag" / "index.json"
 VNPAY_SANDBOX_ENABLED = flag("VNPAY_SANDBOX_ENABLED")
 VNPAY_TMN_CODE = os.getenv("VNPAY_TMN_CODE", "").strip()
@@ -221,3 +229,21 @@ LOGGING = {
     },
     "loggers": {"django.server": {"handlers": ["dev_server"], "level": "INFO", "propagate": False}},
 }
+
+# Local provider diagnostics contain only model/method, HTTP status and exception type.
+if DEBUG and APP_ENV == "development":
+    ai_log_directory = BASE_DIR.parent / ".runtime"
+    ai_log_directory.mkdir(parents=True, exist_ok=True)
+    LOGGING["handlers"]["ai_file"] = {
+        "class": "logging.handlers.RotatingFileHandler",
+        "filename": str(ai_log_directory / "ai.log"),
+        "maxBytes": 1_000_000,
+        "backupCount": 2,
+        "encoding": "utf-8",
+        "formatter": "dev_server",
+    }
+    LOGGING["loggers"]["tech_retail.ai"] = {
+        "handlers": ["dev_server", "ai_file"],
+        "level": "WARNING",
+        "propagate": False,
+    }

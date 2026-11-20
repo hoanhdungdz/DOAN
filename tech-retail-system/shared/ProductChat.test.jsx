@@ -104,6 +104,20 @@ test("chat shows live server cards, citations, safe text and product context", a
   expect(api.mock.calls.at(-1)[1].body.history).toEqual([
     { question: "Laptop phù hợp?" },
   ]);
+  expect(api.mock.calls.at(-1)[1].body.previous_product_ids).toEqual([2]);
+});
+
+test("comparison sends the latest shown products after the category changes", async () => {
+  await render("/");
+  await open();
+  await send("Có laptop nào dưới 15 triệu không?");
+  api.mockResolvedValueOnce({
+    ...response,
+    products: [{ ...response.products[0], id: 9, name: "Máy tính bảng" }],
+  });
+  await send("Có máy tính bảng nào để học và ghi chú không?");
+  await send("Trong các mẫu vừa giới thiệu, mẫu nào nhẹ nhất?");
+  expect(api.mock.calls.at(-1)[1].body.previous_product_ids).toEqual([9]);
 });
 
 test("clearing an in-flight question discards late replies and permits a new request", async () => {
@@ -145,6 +159,27 @@ test("switching account clears chat and rejects late results from the previous a
   await act(async () => resolve(response));
   expect(container.textContent).not.toContain("Tư vấn cho tài khoản cũ");
   expect(container.textContent).not.toContain("Cấu hình phù hợp nhu cầu.");
+});
+
+test("a stalled request releases the composer and allows a retry", async () => {
+  await render();
+  await open();
+  api.mockImplementation((path) =>
+    path === "ai/chat/" ? new Promise(() => {}) : Promise.resolve({ gemini: true }),
+  );
+  vi.useFakeTimers();
+  try {
+    await send();
+    const signal = api.mock.calls.find(([path]) => path === "ai/chat/")[1].signal;
+    await act(async () => vi.advanceTimersByTimeAsync(65000));
+    expect(signal.aborted).toBe(true);
+    expect(container.textContent).toContain("Máy chủ phản hồi quá chậm");
+    api.mockResolvedValue(response);
+    await act(async () => container.querySelector(".chat-retry").click());
+    expect(container.textContent).toContain(response.answer);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("provider failures stay visible with explicit retry and no automatic repeat", async () => {

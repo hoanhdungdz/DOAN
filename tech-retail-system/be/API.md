@@ -59,6 +59,8 @@ Cart GET/PUT/POST trả `{items:[{variant,quantity,details}],warnings:[]}`. Merg
 
 Catalog sau review nguồn có nhóm Máy tính để bàn và condition Đã qua sử dụng. Variant write từ chối condition bắt đầu bằng Mới khi tên product ghi Cũ; product write từ chối tên Cũ nếu vẫn có variant active mang condition Mới. Các Product lặp đã cách ly có is_active=false nên không xuất hiện ở API public/variants, không nhận checkout mới; Admin internal vẫn đọc và phục hồi được. Xem docs/CATALOG_DATA_REVIEW.md.
 
+Chat RAG nhận question/history/product_slug và previous_product_ids tùy chọn. Khi khách hỏi về “các mẫu vừa giới thiệu”, previous_product_ids là tối đa ba ID biến thể từ lượt gần nhất đã hiển thị thẻ. Phản hồi gồm answer/products/sources/actions/mode/checked_at với no-store. Giá và tồn kho được đọc lại từ MySQL. Xem docs/RAG_CHATBOT.md.
+
 OpenAPI thực tế tại `openapi.yaml`, sinh bằng spectacular --validate, Swagger tại /api/docs/. Auth dùng action path với payload phụ thuộc action được mô tả bên trên. Throttle mặc định auth 10/phút và giới hạn API theo user/IP; cache local theo tiến trình trong cấu hình development hiện tại, reset cooldown được lưu MySQL. Khi triển khai nhiều worker cần cache/throttle dùng chung (có thể database cache), không coi cấu hình development là rate limit toàn cụm.
 
 ## Mã giảm giá cửa hàng

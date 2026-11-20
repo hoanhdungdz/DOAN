@@ -52,6 +52,11 @@ class ChatInput(serializers.Serializer):
     question = serializers.CharField(max_length=2000)
     history = HistoryItem(many=True, max_length=6, required=False)
     product_slug = serializers.SlugField(max_length=250, required=False, allow_blank=True)
+    previous_product_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
+        max_length=3,
+        required=False,
+    )
 
 
 class ChatSource(serializers.Serializer):
