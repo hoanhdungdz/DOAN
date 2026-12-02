@@ -1,0 +1,336 @@
+.profile-page {
+  padding-block: 48px 72px;
+}
+.profile-heading {
+  margin-bottom: 30px;
+}
+.profile-heading h1 {
+  font-size: clamp(30px, 3vw, 44px);
+  margin: 12px 0 8px;
+}
+.profile-heading p {
+  margin: 0;
+}
+.profile-page h2 {
+  font-size: 25px;
+  margin: 0 0 24px;
+}
+.profile-page h3 {
+  font-size: 19px;
+  margin: 0 0 6px;
+}
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 28px;
+}
+.profile-grid > *,
+.profile-avatar-copy {
+  min-width: 0;
+}
+.profile-page .panel {
+  padding: 30px;
+}
+.profile-avatar-section {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  padding: 8px 0 28px;
+  border-bottom: 1px solid var(--line, #dce3da);
+  margin-bottom: 26px;
+}
+.profile-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.profile-camera {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #174f46;
+  color: white;
+  border: 3px solid white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.profile-avatar-copy p {
+  margin: 0 0 10px;
+}
+.profile-avatar-copy .fine {
+  margin: 6px 0 0;
+}
+.profile-avatar-actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+  margin-block: 14px;
+}
+.profile-avatar-actions .button,
+.profile-security .button {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+}
+.profile-avatar-actions .text-button {
+  text-decoration: underline;
+}
+.profile-file-input {
+  display: none;
+}
+.profile-form .field {
+  margin-bottom: 20px;
+}
+.profile-sidebar {
+  display: grid;
+  gap: 24px;
+}
+.profile-provider {
+  border: 1px solid #dce3da;
+  border-radius: 12px;
+  padding: 17px;
+  margin-bottom: 14px;
+}
+.profile-provider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.profile-provider-icon {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  font:
+    bold 28px Arial,
+    sans-serif;
+  flex-shrink: 0;
+}
+.profile-provider-icon.google {
+  color: #4285f4;
+}
+.profile-provider-icon.facebook {
+  border-radius: 50%;
+  background: #1877f2;
+  color: white;
+  padding-top: 5px;
+}
+.profile-link-status {
+  margin-left: auto;
+  font-size: 12px;
+  color: #68766f;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.profile-link-status.linked {
+  color: #2c6b49;
+  background: #eaf3e9;
+  border-radius: 20px;
+  padding: 6px 9px;
+}
+.profile-provider-connect {
+  margin-top: 15px;
+}
+.profile-provider-connect .fine {
+  margin-bottom: 0;
+}
+.profile-link-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  background: #eef5ed;
+  padding: 18px;
+  border-radius: 12px;
+  margin-top: 23px;
+  line-height: 1.65;
+  font-size: 14px;
+}
+.profile-link-notice svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.profile-link-notice p {
+  margin: 0;
+}
+.profile-security p {
+  margin-bottom: 22px;
+}
+.profile-security .button {
+  width: 100%;
+  border: 1px solid #bccdc2;
+  border-radius: 9px;
+  padding: 14px 18px;
+}
+.profile-orders-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px;
+}
+.password-page {
+  width: min(100% - 40px, 740px);
+  margin: 44px auto 72px;
+}
+.password-page h1 {
+  font-size: clamp(28px, 3vw, 36px);
+  margin: 20px 0 8px;
+}
+.password-page .panel {
+  padding: 36px;
+  margin-top: 22px;
+}
+.password-heading {
+  text-align: center;
+  margin-bottom: 30px;
+}
+.password-heading p {
+  margin: 0;
+}
+.password-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #eaf1e8;
+  color: #174f46;
+}
+.password-page .field {
+  margin-bottom: 24px;
+}
+.password-field label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+.password-input-wrap {
+  position: relative;
+}
+.password-input-wrap input {
+  width: 100%;
+  padding-right: 55px;
+  min-height: 54px;
+}
+.password-visibility {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #77827d;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+}
+.password-field .fine {
+  margin: 9px 0 0;
+}
+.password-session-note {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  background: #eef5ed;
+  border-radius: 12px;
+  margin: 8px 0 20px;
+}
+.password-session-note svg {
+  flex-shrink: 0;
+}
+.password-session-note p {
+  margin: 0;
+  font-size: 14px;
+}
+.password-setup-note {
+  background: #f4f7f0;
+  border: 1px solid #dce5d6;
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 24px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.password-setup-note p {
+  margin: 0 0 12px;
+}
+.password-setup-note p:last-child {
+  margin-bottom: 0;
+}
+.password-provider-actions {
+  display: grid;
+  gap: 10px;
+}
+.password-verified {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #2c6b49;
+}
+.password-actions {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.password-actions .button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  width: 100%;
+}
+.password-cancel {
+  border: 1px solid #174f46;
+  border-radius: 9px;
+}
+@media (max-width: 420px) {
+  .password-actions {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 900px) {
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 550px) {
+  .profile-page {
+    padding-block: 28px 44px;
+  }
+  .profile-page .panel,
+  .password-page .panel {
+    padding: 22px;
+  }
+  .profile-avatar-section {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+  }
+  .profile-link-status {
+    font-size: 11px;
+  }
+  .profile-provider {
+    padding: 12px;
+  }
+  .profile-provider-row {
+    gap: 8px;
+  }
+}

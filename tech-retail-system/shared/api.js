@@ -1,4 +1,5 @@
 const base = import.meta.env.VITE_API_BASE || "/api/v1";
+export const apiFileUrl = (path) => `${base}/${path.replace(/^\//, "")}`;
 let csrf = "";
 let csrfRequest = null;
 export async function api(path, options = {}) {

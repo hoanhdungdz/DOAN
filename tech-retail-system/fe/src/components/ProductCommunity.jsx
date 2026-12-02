@@ -46,7 +46,7 @@ export default function ProductCommunity(props) {
 }
 
 function CommunityView({ product, user, children }) {
-  const [tab, setTab] = useState("REVIEW"),
+  const [tab, setTab] = useState("DETAILS"),
     [rating, setRating] = useState(""),
     [photos, setPhotos] = useState(false),
     [sort, setSort] = useState("newest"),

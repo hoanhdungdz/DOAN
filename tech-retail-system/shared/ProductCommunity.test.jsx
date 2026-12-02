@@ -88,6 +88,14 @@ async function submit(selector = ".review-form") {
 
 test("empty interface shows no fabricated users, stars, reviews or questions and retains product specs", async () => {
   await render();
+  expect(
+    container
+      .querySelector("#community-tab-DETAILS")
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(container.textContent).toContain("Thông số hiện có");
+  expect(container.querySelector(".rating-overview")).toBeNull();
+  await act(async () => button("Đánh giá").click());
   expect(container.textContent).toContain("Chưa có đánh giá");
   expect(container.textContent).not.toMatch(
     /4,8|Hoàng Minh|Thu Hà|28 đánh giá/,
@@ -104,6 +112,7 @@ test("empty interface shows no fabricated users, stars, reviews or questions and
 });
 test("section tabs support keyboard navigation and expose the active panel", async () => {
   await render();
+  await act(async () => button("Đánh giá").click());
   await act(async () =>
     container.querySelector("#community-tab-REVIEW").dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -129,6 +138,7 @@ test("section tabs support keyboard navigation and expose the active panel", asy
 test("unverified customer cannot see the review composer or claim a purchase", async () => {
   session.user = { id: 2 };
   await render();
+  await act(async () => button("Đánh giá").click());
   expect(container.querySelector(".review-form")).toBeNull();
   expect(container.textContent).not.toContain("Bạn đã mua sản phẩm này");
   expect(container.textContent).toContain("sau khi đơn hàng");
@@ -137,6 +147,7 @@ test("verified customer submits rating text and photos as multipart and sees mod
   session.user = { id: 1 };
   feed.viewer = { can_review: true, review_status: null };
   await render();
+  await act(async () => button("Đánh giá").click());
   await act(async () =>
     container.querySelector('button[aria-label="5 sao"]').click(),
   );
@@ -177,6 +188,7 @@ test("review cannot submit without stars and network failures keep the draft for
   session.user = { id: 1 };
   feed.viewer.can_review = true;
   await render();
+  await act(async () => button("Đánh giá").click());
   await fill(".review-form textarea", "Nội dung đánh giá cần giữ lại.");
   await submit();
   expect(container.textContent).toContain("Vui lòng chọn số sao");
@@ -224,6 +236,7 @@ test("only server-marked staff replies get the staff badge and text is escaped",
   ];
   feed.count = 1;
   await render();
+  await act(async () => button("Đánh giá").click());
   expect(container.querySelector(".community-thread img")).toBeNull();
   expect(container.querySelector(".community-thread").textContent).toContain(
     "<img src=x",
@@ -236,6 +249,7 @@ test("an account switch discards a pending review submission and its draft", asy
   session.user = { id: 1 };
   feed.viewer.can_review = true;
   await render();
+  await act(async () => button("Đánh giá").click());
   await act(async () =>
     container.querySelector('button[aria-label="5 sao"]').click(),
   );

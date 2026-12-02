@@ -163,10 +163,22 @@ class GoogleLoginTests(TestCase):
         self.assertFalse(user.is_staff or user.is_superuser or user.assignments.exists())
         self.assertEqual(Customer.objects.get(user=user).name, "Google customer")
         self.assertEqual(self.client.get("/api/v1/auth/me/").json()["user"]["id"], user.pk)
+        self.assertTrue(self.client.get("/api/v1/auth/me/").json()["user"]["can_set_password"])
         self.assertTrue(SocialIdentity.objects.filter(user=user, provider="google").exists())
         attempt = GoogleLoginAttempt.objects.get()
         self.assertTrue(attempt.used_at)
         self.assertEqual(attempt.code_verifier, "")
+        csrf = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
+        setup = self.client.post(
+            "/api/v1/auth/set-password/",
+            {"password": "First-safe-password-2026!"},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf,
+        )
+        self.assertEqual(setup.status_code, 200, setup.content)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("First-safe-password-2026!"))
+        self.assertIsNone(self.client.get("/api/v1/auth/me/").json()["user"])
 
     def test_callback_cannot_be_replayed(self):
         query = self.start()

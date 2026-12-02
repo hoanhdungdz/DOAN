@@ -9,7 +9,9 @@ import CustomerLayout from "./layouts/CustomerLayout";
 import CatalogPage from "./pages/CatalogPage";
 import ProductDetail from "./pages/ProductDetail";
 import CartCheckout from "./pages/CartCheckout";
-import { OrderPage, ProfilePage } from "./pages/AccountPages";
+import { OrderPage } from "./pages/AccountPages";
+import ProfilePage from "./pages/ProfilePage";
+import ChangePasswordPage from "./pages/ChangePasswordPage";
 import RequireAccount from "./components/RequireAccount";
 import GoogleCompletePage from "./pages/GoogleCompletePage";
 import VnpayReturnPage from "./pages/VnpayReturnPage";
@@ -64,6 +66,14 @@ function App() {
         />
         <Route path="lookup" element={<Navigate to="/orders" replace />} />
         <Route path="profile" element={<ProfilePage />} />
+        <Route
+          path="profile/change-password"
+          element={
+            <RequireAccount>
+              <ChangePasswordPage />
+            </RequireAccount>
+          }
+        />
         <Route
           path="*"
           element={

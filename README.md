@@ -33,5 +33,8 @@ Thực hiện các bước cài đặt, cấu hình MySQL, tạo file `.env` ri�
 - [Quy tắc nghiệp vụ](tech-retail-system/docs/BUSINESS_RULES.md)
 - [Kết quả kiểm thử](tech-retail-system/docs/TEST_RESULTS.md)
 - [Chính sách bảo hành mô phỏng](tech-retail-system/docs/WARRANTY_DEMO_IMPLEMENTATION.md)
+- [Giao diện voucher, tìm theo tên và diagram cập nhật](tech-retail-system/docs/UX_DIAGRAM_UPDATES.md)
+- [Class diagram — ảnh đại diện và feedback](class/class.updated.png) · [Nguồn draw.io](class/class.updated.drawio)
+- [Entity diagram — ảnh đại diện và feedback](Database%20Diagram/Entity%20diagram.updated.png) · [Nguồn draw.io](Database%20Diagram/Entity%20diagram.updated.drawio)
 
 Đây là phiên bản phục vụ đồ án. File cấu hình bí mật, dữ liệu runtime, môi trường Python và thư viện Node được giữ ngoài Git; các mẫu cấu hình `.env.example` nằm trong thư mục ứng dụng.

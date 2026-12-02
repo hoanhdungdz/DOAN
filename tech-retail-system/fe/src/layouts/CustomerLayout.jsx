@@ -4,6 +4,7 @@ import { Search, ShoppingBag, UserRound, ArrowUpRight } from "lucide-react";
 import { useSession } from "../../../shared/session";
 import { useCart } from "../features/cart/CartContext";
 import ProductChat from "../components/ProductChat";
+import AccountAvatar from "../../../shared/AccountAvatar";
 export default function CustomerLayout() {
   const { user, signOut } = useSession(),
     { count } = useCart(),
@@ -44,7 +45,7 @@ export default function CustomerLayout() {
             {user ? (
               <>
                 <Link to="/profile" aria-label="Tài khoản">
-                  <UserRound size={20} />
+                  <AccountAvatar user={user} />
                 </Link>
                 <button
                   className="text-button"

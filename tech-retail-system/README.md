@@ -4,9 +4,22 @@ Triển khai theo MASTER_PROMPT_DO_AN và bộ dữ liệu người dùng cung c
 
 ## Bắt đầu trên máy hiện tại
 
+Để chạy thử tải với bản build và server có worker giới hạn, dùng **`npm start`**
+sau khi MySQL đã chạy và đã cài đủ Python requirements. Dừng các server dev
+cũ trước để giải phóng cổng. Xem [cấu hình và kết quả trước/sau](docs/PERFORMANCE.md).
+`npm run dev` bên dưới vẫn dành cho phát triển với HMR.
+
 Đã tạo môi trường `.venv`, `be/.env` riêng và MySQL riêng tại `%LOCALAPPDATA%/TechRetailRuntime/mysql`, cổng **3307**, chỉ bind 127.0.0.1. Không sửa service MySQL80 đang có trên cổng 3306. `.env` và `.runtime` chứa cấu hình local bị gitignore. Không có tài khoản Admin mặc định hoặc mật khẩu công khai.
 
-Chạy ba app (PowerShell từ thư mục này):
+Chạy toàn bộ ứng dụng từ thư mục `tech-retail-system`, dùng CMD, terminal VS Code hoặc PowerShell:
+
+```sh
+npm run dev
+```
+
+Lệnh dùng Node để đọc cấu hình Django, khởi động MySQL riêng ở cổng 3307 nếu cần, rồi chạy backend và hai giao diện. Không cần gọi PowerShell. Giữ terminal mở; `Ctrl+C` dừng các tiến trình Django/Vite do lệnh này khởi động. Dịch vụ đã chạy trước đó và MySQL vẫn được giữ. Log Django/Vite hiện trực tiếp trong terminal; MySQL ghi tại `.runtime/mysql.log`. Không tự tạo lại database hoặc chỉ mục RAG; các bước kiểm tra khởi động không gọi Gemini. Đổi lệnh khởi động không giảm token phát sinh khi dùng chatbot.
+
+Script PowerShell hiện có cũng có thể dùng:
 
 ```powershell
 ./scripts/start-local.ps1

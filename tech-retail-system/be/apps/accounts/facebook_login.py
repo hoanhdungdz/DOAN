@@ -35,6 +35,7 @@ from .google_login import (
     safe_next,
 )
 from .models import FacebookLoginAttempt, User
+from .passwords import mark_oauth_verified
 
 CALLBACK_PATH = "/api/v1/auth/facebook/callback/"
 
@@ -240,6 +241,7 @@ class FacebookCallbackView(APIView):
             claims = exchange_and_verify(code, attempt)
             user = account_for(claims, attempt, provider="facebook")
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            mark_oauth_verified(request, user)
             audit(
                 user,
                 "account.facebook_linked" if attempt.link_account else "account.facebook_login",

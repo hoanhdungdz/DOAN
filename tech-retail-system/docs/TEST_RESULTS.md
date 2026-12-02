@@ -1,20 +1,28 @@
 # Kết quả kiểm thử thực chạy
 
+## Kiểm tra trước khi đẩy main ngày 02/12/2026
+
+- `npm.cmd run test:ui`: 7/7 Node tests và 145/145 Vitest tests thành công, gồm 22 file Vitest. Hai ca trong `CustomerLayout.test.jsx` đã cập nhật kỳ vọng để kiểm tra tín hiệu hủy đi kèm lời gọi `features/`; các phép kiểm bật/tắt và hiển thị chatbot tiếp tục chạy.
+- `npm.cmd run build`: cả ứng dụng khách hàng và quản trị build thành công.
+- `python -m ruff check be scripts`: thành công. `manage.py makemigrations --check --dry-run`: không phát hiện thay đổi migration.
+- `manage.py test tests --noinput`: phát hiện 301 ca, dừng trước khi chạy vì tài khoản ứng dụng thiếu quyền tạo database `test_tech_retail` (MySQL 1044). Cấu hình quản trị cục bộ hiện có chưa kết nối/xác thực được với máy chủ ứng dụng. Các kết quả backend ở các mục sau thuộc những lần chạy lịch sử ghi ngày riêng.
+- Các lệnh trên được Codex thực hiện trong quá trình chuẩn bị commit, trên thư mục làm việc hiện tại.
+
 Ngày kiểm chứng: 13/10/2026. Môi trường Windows, Python 3.14.6, Django 5.2.18, MySQL 8.0.46 (InnoDB), Node 24.18.0. Backend kiểm thử trên database dùng một lần `test_tech_retail`, tách database ứng dụng `tech_retail`.
 
 ## Tự động
 
-| Kiểm chứng | Kết quả |
-|---|---|
-| `manage.py test tests --noinput` từ thư mục be | 101 tests, PASS (cập nhật sau rà soát catalog) |
-| `npm.cmd run test:ui` từ root | 4 Node tests + 7 Vitest tests, PASS (cập nhật sau sửa ảnh/responsive) |
-| `npm.cmd run build` | Cả fe và admin PASS |
-| Django check, makemigrations --check --dry-run | Không lỗi; không thiếu migration |
-| spectacular --file openapi.yaml --validate | Schema hợp lệ, không warning/error |
-| Ruff check/format và Prettier source | PASS |
-| reconcile_inventory trên database ứng dụng | 834 số dư, 0 sai lệch |
-| Import dry-run / thật / lặp lại | Rollback 278 / nhập 278 / bỏ qua 278; tồn không nhân đôi |
-| SHA256 bản dữ liệu copy | Khớp nguồn; xem DATA_ANALYSIS.md |
+| Kiểm chứng                                     | Kết quả                                                               |
+| ---------------------------------------------- | --------------------------------------------------------------------- |
+| `manage.py test tests --noinput` từ thư mục be | 101 tests, PASS (cập nhật sau rà soát catalog)                        |
+| `npm.cmd run test:ui` từ root                  | 4 Node tests + 7 Vitest tests, PASS (cập nhật sau sửa ảnh/responsive) |
+| `npm.cmd run build`                            | Cả fe và admin PASS                                                   |
+| Django check, makemigrations --check --dry-run | Không lỗi; không thiếu migration                                      |
+| spectacular --file openapi.yaml --validate     | Schema hợp lệ, không warning/error                                    |
+| Ruff check/format và Prettier source           | PASS                                                                  |
+| reconcile_inventory trên database ứng dụng     | 834 số dư, 0 sai lệch                                                 |
+| Import dry-run / thật / lặp lại                | Rollback 278 / nhập 278 / bỏ qua 278; tồn không nhân đôi              |
+| SHA256 bản dữ liệu copy                        | Khớp nguồn; xem DATA_ANALYSIS.md                                      |
 
 Backend kiểm tra session/CSRF, reset token, scope chi nhánh, chống tăng quyền, ownership/PII, giá backend/snapshot, giữ tồn/expiry, hủy/xuất/hoàn tất, thu/hoàn tiền/idempotency, POS atomic, chứng từ kho, điều chuyển, import rollback, OTP, report/CSV, audit và lỗi không lộ nội dung exception. Kiểm tra đồng thời dùng hai kết nối MySQL tranh đơn vị tồn cuối cùng; không dùng SQLite để thay thế khóa MySQL.
 
@@ -137,3 +145,56 @@ Cấu hình triển khai/cách liên kết tài khoản cũ: GOOGLE_LOGIN.md. Fa
 - **217 backend tests PASS** trên database riêng `test_tech_retail`; **103 Vitest tests PASS**, **4 Node tests PASS**. Build khách hàng/admin, Ruff, Prettier cho mã mới và kiểm tra whitespace qua. Bộ giao diện gồm 12 ca mới cho tự xác nhận, IPN chậm, lỗi mạng/429, giới hạn thời gian, đổi tài khoản, hai ưu đãi và kết quả cần đối soát.
 - Trình duyệt đã xem trang thành công bằng giao dịch cũ đã được xác minh, chỉ đọc dữ liệu. Chưa hoàn tất thêm giao dịch VNPay mới; luồng đang chờ sang thành công được kiểm tra tự động với API giả lập. [Chi tiết và ảnh](VNPAY_SANDBOX.md).
 - Trước commit đã kiểm tra file cấu hình riêng được Git bỏ qua và không tìm thấy giá trị khóa bí mật từ `.env` trong các file đưa vào commit. Không đưa database ứng dụng, `.runtime`, `.env`, thư viện cài đặt hoặc bản build vào Git.
+
+## Hồ sơ theo mẫu và ảnh đại diện — 21/10/2026
+
+- Trang hồ sơ có chọn/đổi/xóa ảnh lưu theo User, trạng thái liên kết thật, ảnh trên thanh menu và trang đổi/thiết lập mật khẩu riêng. Dùng luồng email xác minh hiện có cho tài khoản OAuth chưa có mật khẩu.
+- **226 Django tests PASS** trên `test_tech_retail`, **111 Vitest tests PASS**, **4 Node tests PASS**. Build khách hàng/admin, OpenAPI validate, migration drift, Ruff/Prettier và whitespace qua. Có 9 ca backend và 8 ca UI mới.
+- Đã áp dụng migration accounts.0004_useravatar và khởi động lại backend. Browser xác minh hồ sơ desktop/mobile không tràn ngang và điều hướng sang trang thiết lập mật khẩu; không thay đổi hồ sơ/ảnh hay gửi email/đổi mật khẩu trên tài khoản thực. Upload, xóa ảnh, giữ ảnh qua bộ xử lý Google/Facebook và thay đổi mật khẩu được kiểm tra tự động. [Chi tiết và ảnh](ACCOUNT_PROFILE.md).
+
+## Đổi mật khẩu theo mẫu, bỏ email tại hồ sơ — 21/10/2026
+
+- Ba ô mật khẩu cũ/mới/xác nhận, hiện/ẩn độc lập và Lưu/Hủy. Tài khoản chưa có mật khẩu dùng xác minh Google/Facebook gần đây để thiết lập lần đầu; không yêu cầu mật khẩu nhà cung cấp và không gửi email ở trang hồ sơ.
+- **234 backend tests PASS** trên `test_tech_retail`, **116 Vitest tests PASS**; build khách hàng/admin, OpenAPI validate, Ruff/Prettier, migration drift và whitespace qua. Không thay mật khẩu tài khoản thực; browser chỉ xem giao diện tài khoản OAuth chưa có mật khẩu. [Quy tắc và ảnh](ACCOUNT_PROFILE.md).
+
+## Voucher, chi tiết sản phẩm, tìm theo tên và diagram — 22/10/2026
+
+- **237 backend tests PASS** trên database MySQL riêng `test_tech_retail` (70,245 giây); thêm ba ca tìm điều chuyển theo tên kho/chi nhánh/sản phẩm/SKU, nhãn tên và không vượt quyền chi nhánh/không nhân bản kết quả.
+- **126 Vitest tests PASS**, 19 file; **4 Node tests PASS**. Kiểm tra bộ chọn có tìm theo tên, giữ ID, bàn phím/validation, JSON lồng nhau, UTC+7 và mốc giây, ngày kết thúc, chi tiết sản phẩm, form điều chuyển và hơn 100 hãng.
+- Build fe/admin PASS; migration drift không có thay đổi. OpenAPI sinh lại/validate không cảnh báo; Ruff check backend/scripts, format Python thuộc thay đổi này, Prettier giao diện và whitespace PASS. Không định dạng lại các migration cũ ngoài phạm vi còn khác Ruff format.
+- Browser đã xác minh voucher, chi tiết sản phẩm, tìm sản phẩm/kho trong form điều chuyển và lọc Apple theo tên. Không lưu voucher/điều chuyển, không thay đổi tồn kho hoặc hồ sơ thật. Chưa nghiệm thu thiết bị di động thực tế.
+- Diagram: đã render và xem PNG tổng thể/phần bổ sung, parse SVG/XML, kiểm tra hai trang và 11 quan hệ mỗi trang draw.io. Hash JPG gốc khớp Git. Phần bổ sung chỉnh sửa được; ảnh cũ giữ làm nền, chưa kiểm chứng thao tác chỉnh sửa bằng ứng dụng draw.io.
+- [Các file thay đổi, ảnh minh chứng và hướng dẫn xem bản sửa](UX_DIAGRAM_UPDATES.md).
+
+## Chatbot Gemini RAG — 22/10/2026
+
+- Tích hợp provider Gemini thật, embedding 768 chiều, index vector public catalog/chính sách, tìm cosine + từ khóa, lọc ORM, kiểm tra ID/nguồn và thẻ giá/tồn đọc lại từ MySQL. Không tạo bảng chat hoặc thay đổi nghiệp vụ đơn/kho.
+- Toàn bộ **255 backend tests PASS** trên database MySQL riêng `test_tech_retail` (65,641 giây). Chạy lại **20 tests PASS** cho nhóm RAG và hai hợp đồng retrieval/flag tắt sau chỉnh sửa cuối. Các ca gồm transport/che lỗi, vector/index hỏng, cache tăng dần/prune/checkpoint, chỉ nguồn công khai, bộ lọc/ngữ cảnh, giá/tồn thay đổi, sản phẩm ẩn, ID/nguồn giả, lịch sử bảo mật, CSRF/throttle và cờ tắt.
+- **132 Vitest tests PASS**, 20 file; **4 Node tests PASS**; build fe/admin PASS. Sáu ca chat mới kiểm tra thẻ/nguồn, đổi tài khoản, xóa trong lúc chờ, không nhận kết quả cũ, lỗi/thử lại và route an toàn. Ruff check, format các file Python thuộc RAG, Prettier các file UI thay đổi và whitespace PASS. OpenAPI sinh lại và validate không cảnh báo; migration drift không thay đổi.
+- Index local **270 đoạn**, không giá/tồn hoặc dữ liệu tài khoản/đơn; đã gọi Gemini thật cho tư vấn laptop và chính sách đổi lỗi. Có quota tạm thời khi index, được chờ/checkpoint; từng gặp HTTP 503 provider khi chat, đã bổ sung một lần thử lại có giới hạn; không lặp lỗi quota/key. Không coi provider là luôn sẵn sàng.
+- Browser local: tư vấn ASUS dưới 20 triệu tại Cầu Giấy trả đúng thẻ sản phẩm/giá/tồn và trích nguồn; hỏi chính sách trả nguồn chính sách. Không đặt hàng hoặc sửa dữ liệu nghiệp vụ trong nghiệm thu. Giới hạn, cấu hình và ảnh minh chứng: [RAG_CHATBOT.md](RAG_CHATBOT.md).
+
+## Sửa chatbot khi hỏi khoảng ngân sách — 22/10/2026
+
+- Tái hiện bằng Gemini thật với câu “Laptop từ 20 đến 30 triệu”: ID và nguồn hợp lệ, nhưng AI nhắc lại “20 đến 30 triệu” trong lời dẫn khiến bộ kiểm tra tiền tệ từ chối toàn bộ kết quả. Đây là lỗi kiểm tra nội dung ở backend.
+- Sau khi xác minh ID/nguồn, loại các câu chứa số tiền do AI viết và giữ thẻ giá/tồn từ database; lời dẫn trung tính được dùng khi cần. Tiếp tục từ chối ID/nguồn không hợp lệ, sản phẩm thiếu nguồn, HTML và URL; không dùng việc lọc câu để vượt kiểm tra.
+- **20 kiểm thử RAG PASS**, gồm hai ca hồi quy mới với nhiều tình huống: nhắc ngân sách 20–30 triệu, giá AI tự viết, văn bản chỉ có tiền, ID/nguồn sai và link/HTML. Toàn bộ **257 backend tests PASS** (71,530 giây) trên database riêng `test_tech_retail`; Ruff check/format các file thay đổi và kiểm tra whitespace PASS. Không thay đổi giao diện nên không chạy lại build/UI suite trong lần sửa này.
+- Đã khởi động lại backend và nghiệm thu đúng câu hỏi trên trình duyệt với Gemini thật: Acer Gaming Aspire 7 giá 29.990.000 đ, Colorful Evol X15 XS giá 26.990.000 đ, HP Victus 15 Cũ Đẹp giá 20.290.000 đ; ba nguồn tham khảo, không hiện lỗi. Không thay đổi dữ liệu nghiệp vụ.
+- [Ảnh minh chứng](screenshots/rag-chat-budget-fixed.png). Việc kiểm tra này không bảo đảm mọi câu hỏi hoặc dịch vụ Gemini luôn thành công.
+
+## Bỏ ghi chú đồ án trong lời tư vấn — 22/10/2026
+
+- Bỏ yêu cầu trong prompt bắt buộc nhắc “mô phỏng đồ án”; nguồn chính sách và tiêu đề trích dẫn dùng cách viết trực tiếp. Giữ nguồn gốc chính sách trong tài liệu kỹ thuật và thông tin VNPay đang dùng môi trường thử nghiệm.
+- Xử lý các ghi chú trong ngoặc và câu giới thiệu của phản hồi đã được xác minh; giữ nội dung bảo hành, giá/tồn và nguồn. Bộ lọc không bỏ qua kiểm tra URL/HTML/ID/nguồn trên phản hồi gốc.
+- **22 kiểm thử RAG PASS** trên `test_tech_retail`, thêm hai ca hồi quy cho cách diễn đạt, nguồn và điều kiện thử nghiệm VNPay. Ruff check/format và Prettier tài liệu PASS. Không chạy lại toàn bộ backend/UI suite cho lần chỉnh nội dung này.
+- Đồng bộ tăng dần index: **270 đoạn, 3 đoạn cập nhật**, sau đó khởi động lại backend. Trình duyệt hỏi đúng “laptop gaming trên 20 triệu”, nhận ba thẻ sản phẩm và ba nguồn; lời tư vấn không còn ghi chú đồ án. [Ảnh minh chứng](screenshots/rag-chat-customer-wording.png).
+- Các câu trả lời đã hiển thị trong hội thoại cũ không được sửa ngược; xóa hội thoại hoặc tải lại trang để hỏi mới.
+
+## Chế độ danh mục khi Gemini gián đoạn — 22/10/2026
+
+- Log và gọi thật tiếp tục nhận HTTP 503 từ Gemini, một số lần timeout; không kết luận hết quota ngày từ các lỗi đó. Thêm chế độ `catalog` khi lỗi availability/quota ở lập chỉ mục, embedding câu hỏi hoặc generation; thông báo rõ AI tạm ngừng, không giả lập lời tư vấn hay nguồn RAG.
+- Dùng lại bộ lọc active/hãng/loại/giá/chi nhánh và thẻ giá/tồn trực tiếp; tối đa ba sản phẩm khác nhau, giá tăng dần. Câu hỏi chính sách không tự sinh nội dung; thiếu loại thiết bị thì hỏi thêm. Bộ nhớ tạm nghỉ provider 30 giây chỉ giữ mã lỗi, sau đó thử RAG ở lượt mới. Ngữ cảnh danh mục giữ được cho câu hỏi tiếp về ngân sách.
+- **264 backend tests PASS** trên database riêng `test_tech_retail` (82,015 giây). **27 ca RAG PASS** chạy lại sau chỉnh câu chữ cuối. Năm ca backend mới kiểm tra availability/quota, lỗi embedding/index, đọc lại giá, giới hạn giá/tồn/visibility/chi nhánh, ngữ cảnh/cooldown/phục hồi, không bịa chính sách và không bỏ CSRF/validation.
+- **133 Vitest tests PASS**, **4 Node tests PASS**; build khách hàng/admin PASS. Ca UI mới xác minh trạng thái danh mục, thẻ/link, không có nguồn giả, không tự lặp request và giữ câu hỏi cho lượt tiếp.
+- Browser với dịch vụ Gemini thật đang lỗi: “laptop phù hợp cho học sinh sinh viên” trả danh mục và hỏi ngân sách; “Từ 10 đến 15 triệu” trả ba laptop giá 10.890.000 đ, 12.490.000 đ và 13.790.000 đ. Không đặt hàng hoặc thay đổi dữ liệu nghiệp vụ. [Ảnh minh chứng](screenshots/rag-chat-catalog-fallback.png).
+- Đây là chế độ giảm phụ thuộc khi provider gián đoạn, không khẳng định đã khắc phục sự cố Gemini hoặc chất lượng tư vấn AI. Cache local theo tiến trình; chưa kiểm tra tải nhiều worker.

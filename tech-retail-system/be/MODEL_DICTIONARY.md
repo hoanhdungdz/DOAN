@@ -138,6 +138,19 @@ Constraints: <UniqueConstraint: expressions=(Lower(F(email)),) name='user_email_
 
 Indexes: PK/unique/FK indexes mặc định.
 
+## accounts.UserAvatar — `accounts_useravatar`
+
+| Field | MySQL type | Null | Key / reference |
+|---|---|---|---|
+| id | bigint AUTO_INCREMENT | False | PK |
+| user | bigint | False | FK accounts.User |
+| content | longblob | False |  |
+| version | char(32) | False |  |
+
+Constraints: Django PK/FK/field unique.
+
+Indexes: PK/unique/FK indexes mặc định.
+
 ## accounts.Employee — `accounts_employee`
 
 | Field | MySQL type | Null | Key / reference |
@@ -336,6 +349,83 @@ Indexes: PK/unique/FK indexes mặc định.
 Constraints: Django PK/FK/field unique.
 
 Indexes: <Index: fields=['definition', 'numeric_value'] name='products_pr_definit_762f77_idx'>
+
+## products.ProductFeedback — `products_productfeedback`
+
+| Field | MySQL type | Null | Key / reference |
+|---|---|---|---|
+| id | bigint AUTO_INCREMENT | False | PK |
+| created_at | datetime(6) | False |  |
+| updated_at | datetime(6) | False |  |
+| product | bigint | False | FK products.Product |
+| author | bigint | False | FK accounts.User |
+| kind | varchar(10) | False |  |
+| title | varchar(150) | False |  |
+| body | varchar(3000) | False |  |
+| rating | smallint UNSIGNED | True |  |
+| verified_order | bigint | True | FK orders.Order |
+| review_identity | varchar(80) | True | UNIQUE |
+| status | varchar(10) | False |  |
+
+Constraints: <CheckConstraint: condition=(OR: (AND: ('kind', 'REVIEW'), ('rating__gte', 1), ('rating__isnull', False), ('rating__lte', 5), ('review_identity__isnull', False), ('verified_order__isnull', False)), (AND: ('kind', 'QUESTION'), ('rating__isnull', True), ('review_identity__isnull', True), ('verified_order__isnull', True))) name='feedback_valid_review_or_question'>
+
+Indexes: <Index: fields=['product', 'kind', 'status', 'created_at'] name='products_pr_product_9c0a8e_idx'>
+
+## products.FeedbackPhoto — `products_feedbackphoto`
+
+| Field | MySQL type | Null | Key / reference |
+|---|---|---|---|
+| id | bigint AUTO_INCREMENT | False | PK |
+| feedback | bigint | False | FK products.ProductFeedback |
+| content | longblob | False |  |
+
+Constraints: Django PK/FK/field unique.
+
+Indexes: PK/unique/FK indexes mặc định.
+
+## products.FeedbackReply — `products_feedbackreply`
+
+| Field | MySQL type | Null | Key / reference |
+|---|---|---|---|
+| id | bigint AUTO_INCREMENT | False | PK |
+| created_at | datetime(6) | False |  |
+| updated_at | datetime(6) | False |  |
+| feedback | bigint | False | FK products.ProductFeedback |
+| author | bigint | False | FK accounts.User |
+| body | varchar(3000) | False |  |
+| is_staff_reply | bool | False |  |
+| status | varchar(10) | False |  |
+
+Constraints: Django PK/FK/field unique.
+
+Indexes: PK/unique/FK indexes mặc định.
+
+## products.FeedbackVote — `products_feedbackvote`
+
+| Field | MySQL type | Null | Key / reference |
+|---|---|---|---|
+| id | bigint AUTO_INCREMENT | False | PK |
+| feedback | bigint | False | FK products.ProductFeedback |
+| user | bigint | False | FK accounts.User |
+
+Constraints: <UniqueConstraint: fields=('feedback', 'user') name='feedback_vote_once'>
+
+Indexes: PK/unique/FK indexes mặc định.
+
+## products.FeedbackReport — `products_feedbackreport`
+
+| Field | MySQL type | Null | Key / reference |
+|---|---|---|---|
+| id | bigint AUTO_INCREMENT | False | PK |
+| created_at | datetime(6) | False |  |
+| updated_at | datetime(6) | False |  |
+| feedback | bigint | False | FK products.ProductFeedback |
+| user | bigint | False | FK accounts.User |
+| reason | varchar(500) | False |  |
+
+Constraints: <UniqueConstraint: fields=('feedback', 'user') name='feedback_report_once'>
+
+Indexes: PK/unique/FK indexes mặc định.
 
 ## stores.Store — `stores_store`
 

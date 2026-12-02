@@ -146,8 +146,20 @@ class FacebookLoginTests(TestCase):
         self.assertEqual(Customer.objects.get(user=user).name, "Facebook customer")
         self.assertTrue(self.client.get("/api/v1/auth/me/").json()["user"]["facebook_linked"])
         self.assertFalse(self.client.get("/api/v1/auth/me/").json()["user"]["google_linked"])
+        self.assertTrue(self.client.get("/api/v1/auth/me/").json()["user"]["can_set_password"])
         self.assertIsNotNone(FacebookLoginAttempt.objects.get().used_at)
         self.assertNotIn("test-user-token", result["Location"])
+        csrf = self.client.get("/api/v1/auth/csrf/").json()["csrfToken"]
+        setup = self.client.post(
+            "/api/v1/auth/set-password/",
+            {"password": "First-safe-password-2026!"},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf,
+        )
+        self.assertEqual(setup.status_code, 200, setup.content)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("First-safe-password-2026!"))
+        self.assertIsNone(self.client.get("/api/v1/auth/me/").json()["user"])
 
     def test_missing_foreign_expired_and_replayed_state_never_contacts_provider(self):
         query = self.start()

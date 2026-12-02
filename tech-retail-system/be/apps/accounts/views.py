@@ -21,15 +21,25 @@ from common.schema import AuthInputSerializer, SessionResponseSerializer
 from common.errors import BusinessError
 from common.audit import audit
 from apps.customers.models import Customer
-from .models import User, ResetChallenge, SocialIdentity
+from .models import User, ResetChallenge, SocialIdentity, UserAvatar
 from .permissions import capabilities, store_ids, is_admin
+from .passwords import PROOF_KEY, can_set_password
 
 
-def user_payload(user):
+def user_payload(user, request=None):
     return {
         "id": user.pk,
         "email": user.email,
         "full_name": user.full_name,
+        "has_password": user.has_usable_password(),
+        "can_set_password": can_set_password(request, user),
+        "avatar_version": str(version)
+        if (
+            version := UserAvatar.objects.filter(user=user)
+            .values_list("version", flat=True)
+            .first()
+        )
+        else None,
         "is_admin": is_admin(user),
         "permissions": capabilities(user),
         "stores": store_ids(user),
@@ -65,7 +75,7 @@ class AuthView(APIView):
     @extend_schema(
         request=AuthInputSerializer,
         responses=SessionResponseSerializer,
-        description="action: register/login/logout/forgot-password/reset-password/change-password. See API.md for required fields by action; CSRF required for every POST.",
+        description="action: register/login/logout/forgot-password/reset-password/change-password/set-password. set-password requires a passwordless account and recent verified OAuth in the same session. CSRF required for every POST; see API.md.",
     )
     def post(self, request, action):
         if action in ("register", "login"):
@@ -89,7 +99,7 @@ class AuthView(APIView):
                         "Email hoặc mật khẩu không đúng.", "INVALID_CREDENTIALS", 400
                     )
             login(request, user)
-            return Response({"user": user_payload(user), "csrfToken": get_token(request)})
+            return Response({"user": user_payload(user, request), "csrfToken": get_token(request)})
         if action == "logout":
             logout(request)
             return Response({"message": "Đã đăng xuất.", "csrfToken": get_token(request)})
@@ -157,6 +167,27 @@ class AuthView(APIView):
                 challenge.used_at = timezone.now()
                 challenge.save(update_fields=["used_at"])
             return Response({"message": "Mật khẩu đã được đặt lại. Vui lòng đăng nhập."})
+        if action == "set-password":
+            if not request.user.is_authenticated:
+                raise BusinessError("Cần đăng nhập.", "AUTH_REQUIRED", 403)
+            with transaction.atomic():
+                user = User.objects.select_for_update().get(pk=request.user.pk)
+                if not can_set_password(request, user):
+                    raise BusinessError(
+                        "Vui lòng xác minh lại bằng Google hoặc Facebook đã liên kết trước khi thiết lập mật khẩu.",
+                        "OAUTH_REAUTH_REQUIRED",
+                        403,
+                    )
+                password = request.data.get("password", "")
+                if not isinstance(password, str) or len(password) > 128:
+                    raise serializers.ValidationError({"password": "Mật khẩu không hợp lệ."})
+                password_check(password, user)
+                user.set_password(password)
+                user.save(update_fields=["password"])
+                request.session.pop(PROOF_KEY, None)
+                audit(user, "account.password_set", user)
+            logout(request)
+            return Response({"message": "Đã thiết lập mật khẩu. Vui lòng đăng nhập lại."})
         if action == "change-password":
             if not request.user.is_authenticated:
                 raise BusinessError("Cần đăng nhập.", "AUTH_REQUIRED", 403)
@@ -176,7 +207,7 @@ class MeView(APIView):
     @extend_schema(responses=SessionResponseSerializer)
     def get(self, request):
         return Response(
-            {"user": user_payload(request.user) if request.user.is_authenticated else None}
+            {"user": user_payload(request.user, request) if request.user.is_authenticated else None}
         )
 
 

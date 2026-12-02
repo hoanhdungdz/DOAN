@@ -1665,3 +1665,9 @@
 .cart-stock {
   margin-top: 10px;
 }
+.filter-brand {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 20px;
+  font-size: 13px;
+}

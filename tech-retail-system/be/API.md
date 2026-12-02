@@ -6,38 +6,40 @@ Phiên admin/khách độc lập: Host của ADMIN_FRONTEND_URL (proxy giữ Hos
 
 GET features còn trả customer_frontend_url lấy từ CUSTOMER_FRONTEND_URL để nút Mở cửa hàng không phụ thuộc cổng ghi cứng. Middleware chuẩn hóa cổng HTTP/HTTPS mặc định và từ chối hai frontend trùng hostname/cổng. Chi tiết kiểm tra và giới hạn tại docs/PORTAL_SESSIONS.md.
 
-| Endpoint | Methods/actions | Quyền |
-|---|---|---|
-| auth/csrf,features | GET | Public |
-| auth/register,login,forgot-password,reset-password | POST | Public + CSRF + throttle |
-| auth/logout,change-password | POST | Đã đăng nhập |
-| auth/me,profile | GET/PATCH | Chính mình |
-| auth/google/start | POST | Public + CSRF + auth throttle; link_account=true bắt buộc đăng nhập |
-| auth/google/callback | GET | Google callback; state MySQL dùng một lần, session/người dùng/nonce/PKCE và ID token được xác minh |
-| auth/facebook/start | POST | Public + CSRF + auth throttle; link_account=true bắt buộc đăng nhập |
-| auth/facebook/callback | GET | Facebook callback; state MySQL một lần gắn session/user/callback, kiểm tra token/app ID/user/expiry qua Graph API |
-| products,variants,categories,brands,stores | GET | Public active catalog |
-| products,variants,categories,brands,stores,warehouses,suppliers | POST/PATCH | Admin catalog; kho theo scope |
-| users,roles,permissions,assignments | GET/POST/PATCH | Admin |
-| employees,customers | GET/PATCH | Nội bộ có scope; manager không đổi quyền |
-| inventory,movements,reservations | GET | Nội bộ đúng scope; không PATCH balances |
-| stock-documents | GET/POST/PATCH; POST /id/post,cancel | Quyền kho đúng chi nhánh |
-| stock-transfers | GET/POST; POST /id/approve,dispatch,receive,cancel | Nguồn approve/dispatch; đích receive |
-| carts | GET; POST merge; PUT items; DELETE item | Customer |
-| carts/availability | POST | Đã đăng nhập + CSRF; snapshot tồn cho giỏ, giải phóng giữ chỗ hết hạn ở kho active liên quan |
-| orders | GET/POST; GET /id; POST /id/confirm,pack,ship,complete,cancel,finish | Bắt buộc đăng nhập; ONLINE tự gắn tài khoản; owner read; staff scope |
-| my-orders | GET; GET /id; POST /id/cancel | Bắt buộc đăng nhập; chỉ customer.user là chính mình, không mở rộng bằng quyền chi nhánh/Admin |
-| payments | GET/POST capture,refund | Sales/manager scope; khách không ghi tiền |
-| my-orders/{id}/vnpay | POST | Owner + CSRF + throttle; tạo/reuse URL sandbox từ số tiền server |
-| payments/vnpay/attempts/{reference32} | GET | Owner; trạng thái từ DB |
-| payments/vnpay/attempts/{reference32}/check | POST | Owner + CSRF + throttle; QueryDR ký server, đối chiếu và phục hồi xác nhận thiếu IPN |
-| payments/vnpay/ipn | GET | Provider, chữ ký bắt buộc; xử lý atomic/idempotent, trả RspCode |
-| payments/vnpay/return | GET | Kiểm tra checksum, redirect frontend; không ghi thu tiền |
-| invoices | GET | Owner hoặc nhân viên scope; tạo từ complete |
-| reports/summary,inventory,export | GET | Permission + scope + dates |
-| audit-logs | GET | Manager/Admin scope |
-| ai/retrieval | GET | Public, filters catalog; không PII |
-| ai/chat | POST | 503 AI_NOT_CONFIGURED |
+| Endpoint                                                        | Methods/actions                                                      | Quyền                                                                                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| auth/csrf,features                                              | GET                                                                  | Public                                                                                                                |
+| auth/register,login,forgot-password,reset-password              | POST                                                                 | Public + CSRF + throttle                                                                                              |
+| auth/logout,change-password                                     | POST                                                                 | Đã đăng nhập                                                                                                          |
+| auth/set-password                                               | POST                                                                 | Chưa có mật khẩu, OAuth được xác minh trong cùng session trong 5 phút + CSRF; body `{password}`; thành công đăng xuất |
+| auth/me,profile                                                 | GET/PATCH                                                            | Chính mình                                                                                                            |
+| auth/avatar                                                     | GET/POST/DELETE                                                      | Ảnh của chính tài khoản trong session; POST multipart `image`, ghi có CSRF                                            |
+| auth/google/start                                               | POST                                                                 | Public + CSRF + auth throttle; link_account=true bắt buộc đăng nhập                                                   |
+| auth/google/callback                                            | GET                                                                  | Google callback; state MySQL dùng một lần, session/người dùng/nonce/PKCE và ID token được xác minh                    |
+| auth/facebook/start                                             | POST                                                                 | Public + CSRF + auth throttle; link_account=true bắt buộc đăng nhập                                                   |
+| auth/facebook/callback                                          | GET                                                                  | Facebook callback; state MySQL một lần gắn session/user/callback, kiểm tra token/app ID/user/expiry qua Graph API     |
+| products,variants,categories,brands,stores                      | GET                                                                  | Public active catalog                                                                                                 |
+| products,variants,categories,brands,stores,warehouses,suppliers | POST/PATCH                                                           | Admin catalog; kho theo scope                                                                                         |
+| users,roles,permissions,assignments                             | GET/POST/PATCH                                                       | Admin                                                                                                                 |
+| employees,customers                                             | GET/PATCH                                                            | Nội bộ có scope; manager không đổi quyền                                                                              |
+| inventory,movements,reservations                                | GET                                                                  | Nội bộ đúng scope; không PATCH balances                                                                               |
+| stock-documents                                                 | GET/POST/PATCH; POST /id/post,cancel                                 | Quyền kho đúng chi nhánh                                                                                              |
+| stock-transfers                                                 | GET/POST; POST /id/approve,dispatch,receive,cancel                   | Nguồn approve/dispatch; đích receive                                                                                  |
+| carts                                                           | GET; POST merge; PUT items; DELETE item                              | Customer                                                                                                              |
+| carts/availability                                              | POST                                                                 | Đã đăng nhập + CSRF; snapshot tồn cho giỏ, giải phóng giữ chỗ hết hạn ở kho active liên quan                          |
+| orders                                                          | GET/POST; GET /id; POST /id/confirm,pack,ship,complete,cancel,finish | Bắt buộc đăng nhập; ONLINE tự gắn tài khoản; owner read; staff scope                                                  |
+| my-orders                                                       | GET; GET /id; POST /id/cancel                                        | Bắt buộc đăng nhập; chỉ customer.user là chính mình, không mở rộng bằng quyền chi nhánh/Admin                         |
+| payments                                                        | GET/POST capture,refund                                              | Sales/manager scope; khách không ghi tiền                                                                             |
+| my-orders/{id}/vnpay                                            | POST                                                                 | Owner + CSRF + throttle; tạo/reuse URL sandbox từ số tiền server                                                      |
+| payments/vnpay/attempts/{reference32}                           | GET                                                                  | Owner; trạng thái từ DB                                                                                               |
+| payments/vnpay/attempts/{reference32}/check                     | POST                                                                 | Owner + CSRF + throttle; QueryDR ký server, đối chiếu và phục hồi xác nhận thiếu IPN                                  |
+| payments/vnpay/ipn                                              | GET                                                                  | Provider, chữ ký bắt buộc; xử lý atomic/idempotent, trả RspCode                                                       |
+| payments/vnpay/return                                           | GET                                                                  | Kiểm tra checksum, redirect frontend; không ghi thu tiền                                                              |
+| invoices                                                        | GET                                                                  | Owner hoặc nhân viên scope; tạo từ complete                                                                           |
+| reports/summary,inventory,export                                | GET                                                                  | Permission + scope + dates                                                                                            |
+| audit-logs                                                      | GET                                                                  | Manager/Admin scope                                                                                                   |
+| ai/retrieval                                                    | GET                                                                  | Public, filters catalog; không PII                                                                                    |
+| ai/chat                                                         | POST                                                                 | Public + CSRF + throttle 8/phút; RAG catalog/chính sách; 503 khi tắt hoặc provider lỗi                                |
 
 Checkout (đã đăng nhập): `{warehouse: ID, recipient_name, phone, address, fulfillment: DELIVERY|PICKUP, payment_method: COD|BANK_TRANSFER, items:[{variant:ID,quantity:1}]}` và header Idempotency-Key UUID. POS thêm channel IN_STORE, CASH hoặc BANK_TRANSFER (nhân viên có quyền); draft chưa giữ. Thao tác trạng thái có `{reason}`; thu/hoàn có `{order,reference}` và Idempotency-Key. Chứng từ `{warehouse,kind:IN|OUT|ADJUST,reason,supplier?,items:[{variant,quantity}]}`; ADJUST quantity là delta signed khác 0. Transfer `{source,destination,reason,items}`.
 
@@ -59,8 +61,6 @@ Cart GET/PUT/POST trả `{items:[{variant,quantity,details}],warnings:[]}`. Merg
 
 Catalog sau review nguồn có nhóm Máy tính để bàn và condition Đã qua sử dụng. Variant write từ chối condition bắt đầu bằng Mới khi tên product ghi Cũ; product write từ chối tên Cũ nếu vẫn có variant active mang condition Mới. Các Product lặp đã cách ly có is_active=false nên không xuất hiện ở API public/variants, không nhận checkout mới; Admin internal vẫn đọc và phục hồi được. Xem docs/CATALOG_DATA_REVIEW.md.
 
-Chat RAG nhận question/history/product_slug và previous_product_ids tùy chọn. Khi khách hỏi về “các mẫu vừa giới thiệu”, previous_product_ids là tối đa năm ID biến thể từ lượt gần nhất đã hiển thị thẻ. Phản hồi gồm answer/products/sources/actions/mode/checked_at với no-store. Giá và tồn kho được đọc lại từ MySQL. Xem docs/RAG_CHATBOT.md.
-
 OpenAPI thực tế tại `openapi.yaml`, sinh bằng spectacular --validate, Swagger tại /api/docs/. Auth dùng action path với payload phụ thuộc action được mô tả bên trên. Throttle mặc định auth 10/phút và giới hạn API theo user/IP; cache local theo tiến trình trong cấu hình development hiện tại, reset cooldown được lưu MySQL. Khi triển khai nhiều worker cần cache/throttle dùng chung (có thể database cache), không coi cấu hình development là rate limit toàn cụm.
 
 ## Mã giảm giá cửa hàng
@@ -68,3 +68,7 @@ OpenAPI thực tế tại `openapi.yaml`, sinh bằng spectacular --validate, Sw
 `POST /api/v1/checkout/promotions/` nhận `{items: [{variant, quantity}], coupon_code?: string}` từ khách đăng nhập, yêu cầu CSRF. Trả danh sách mã kèm eligibility/reason, mã áp dụng và tổng tiền từ backend; không giữ lượt. `orders/` nhận thêm `coupon_code` và `quoted_total` (tùy chọn) để kiểm tra lại trước khi tạo đơn. Tổng tiền preview thay đổi trả `PRICE_CHANGED`, mã sai trả `COUPON_INVALID`, không tạo đơn dở.
 
 Admin-only: `GET/POST coupons/`, `GET/PATCH/PUT coupons/{id}/`. Không DELETE hoặc đổi code. Chi tiết điều kiện, mẫu dữ liệu và lượt dùng: `../docs/COUPONS.md`.
+
+Chat RAG nhận question/history/product_slug và previous_product_ids tùy chọn. Khi khách hỏi về “các mẫu vừa giới thiệu”, previous_product_ids là tối đa năm ID biến thể từ lượt gần nhất đã hiển thị thẻ. Phản hồi gồm answer/products/sources/actions/mode/checked_at với no-store. Giá và tồn kho được đọc lại từ MySQL. Xem docs/RAG_CHATBOT.md.
+
+Khi Gemini gián đoạn hoặc hết quota, chat trả `mode=catalog`/HTTP 200, lời giải thích AI tạm ngừng và kết quả lọc cơ bản từ database, không có nguồn RAG giả. Không đánh giá mức phù hợp nhu cầu, không tự tạo chính sách. Tạm ngưng gọi provider 30 giây sau lỗi, rồi thử lại ở lượt tiếp theo. Lỗi đầu ra không hợp lệ, CSRF, quyền và throttle vẫn giữ kiểm tra/mã lỗi hiện có.

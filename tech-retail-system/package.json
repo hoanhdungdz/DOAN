@@ -7,6 +7,8 @@
     "fe"
   ],
   "scripts": {
+    "start": "node scripts/start-performance.mjs",
+    "dev": "node scripts/start-local.mjs",
     "dev:customer": "npm run dev -w fe",
     "dev:admin": "npm run dev -w admin",
     "build": "npm run build -w fe && npm run build -w admin",

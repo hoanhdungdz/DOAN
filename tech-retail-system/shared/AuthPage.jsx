@@ -1,9 +1,15 @@
 import React, { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useSearchParams,
+  useLocation,
+} from "react-router-dom";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
 import { useSession } from "./session";
 import { api, errorText } from "./api";
 import { customerReturnPath } from "./returnPath";
+import { passwordResetMessage } from "./passwordResetMessage";
 import { Field, ErrorBox } from "./ui";
 import GoogleSignInButton, { googleErrorMessage } from "./GoogleSignInButton";
 import FacebookSignInButton, {
@@ -16,6 +22,7 @@ export default function AuthPage({
 }) {
   const { authenticate } = useSession(),
     navigate = useNavigate(),
+    location = useLocation(),
     [params] = useSearchParams();
   const next = internal ? "" : customerReturnPath(params.get("next"));
   const [form, setForm] = useState({
@@ -52,7 +59,9 @@ export default function AuthPage({
         );
       } else {
         const d = await api(`auth/${mode}/`, { method: "POST", body: form });
-        setMessage(d.message);
+        setMessage(
+          mode === "forgot-password" ? passwordResetMessage(d) : d.message,
+        );
       }
     } catch (e) {
       setError(errorText(e));
@@ -126,6 +135,11 @@ export default function AuthPage({
               facebookErrorMessage(params.get("facebook_error"))
             }
           />
+          {mode === "login" && typeof location.state?.notice === "string" && (
+            <p className="notice" role="status">
+              {location.state.notice}
+            </p>
+          )}
           {message ? (
             <div className="notice">
               {message}

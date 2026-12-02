@@ -3,6 +3,7 @@ from django.views.generic import RedirectView
 from rest_framework.routers import DefaultRouter
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.accounts.views import CsrfView, AuthView, MeView, ProfileView
+from apps.accounts.avatar import AvatarView
 from apps.accounts.google_login import GoogleStartView, GoogleCallbackView
 from apps.accounts.facebook_login import FacebookStartView, FacebookCallbackView
 from apps.products.api import (
@@ -108,6 +109,7 @@ urlpatterns = [
     path("api/v1/auth/csrf/", CsrfView.as_view()),
     path("api/v1/auth/me/", MeView.as_view()),
     path("api/v1/auth/profile/", ProfileView.as_view()),
+    path("api/v1/auth/avatar/", AvatarView.as_view()),
     path("api/v1/auth/google/start/", GoogleStartView.as_view()),
     path("api/v1/auth/google/callback/", GoogleCallbackView.as_view()),
     path("api/v1/auth/facebook/start/", FacebookStartView.as_view()),

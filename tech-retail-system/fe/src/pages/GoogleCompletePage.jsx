@@ -17,12 +17,14 @@ export default function GoogleCompletePage({ provider = "google" }) {
   currentMerge.current = merge;
   const next = customerReturnPath(params.get("next"));
   const linked = params.get("linked") === "1";
+  const passwordSetup = next === "/profile/change-password";
   useEffect(() => {
     if (loading || !user) return;
     let live = true;
     (async () => {
       try {
-        const warnings = linked ? [] : await currentMerge.current();
+        const warnings =
+          linked || passwordSetup ? [] : await currentMerge.current();
         if (live)
           navigate(
             linked
@@ -42,7 +44,7 @@ export default function GoogleCompletePage({ provider = "google" }) {
     return () => {
       live = false;
     };
-  }, [loading, user?.id, next, linked, navigate, provider]);
+  }, [loading, user?.id, next, linked, passwordSetup, navigate, provider]);
   const failure =
     error ||
     sessionError ||

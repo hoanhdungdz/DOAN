@@ -7,3 +7,4 @@ drf-spectacular==0.29.0
 google-auth[requests]==2.62.0
 requests==2.34.2
 Pillow==13.0.0
+waitress==3.0.2

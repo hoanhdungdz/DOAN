@@ -31,6 +31,7 @@ from apps.customers.models import Customer
 from common.audit import audit
 from common.errors import BusinessError
 from .models import GoogleLoginAttempt, SocialIdentity, User
+from .passwords import mark_oauth_verified
 
 CALLBACK_PATH = "/api/v1/auth/google/callback/"
 
@@ -49,7 +50,10 @@ def safe_next(value):
         not isinstance(value, str)
         or len(value) > 500
         or re.search(r"[\\\x00-\x20]", value)
-        or not re.fullmatch(r"/(?:orders(?:/[1-9]\d*)?|cart|checkout|profile)(?:\?[^#]*)?", value)
+        or not re.fullmatch(
+            r"/(?:orders(?:/[1-9]\d*)?|cart|checkout|profile(?:/change-password)?)(?:\?[^#]*)?",
+            value,
+        )
     ):
         return ""
     return value
@@ -286,6 +290,7 @@ class GoogleCallbackView(APIView):
             claims = exchange_and_verify(code, attempt)
             user = account_for(claims, attempt)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            mark_oauth_verified(request, user)
             audit(
                 user,
                 "account.google_linked" if attempt.link_account else "account.google_login",

@@ -1,0 +1,243 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="TechRetail catalog: read-only API load" enabled="true">
+      <stringProp name="TestPlan.comments">Normal: 20 users, 180s, 90 requests/min total. Burst: rate=60000, loops=5, duration=30. All requests share one anonymous IP quota. Thresholds: p95 &lt;=1000ms, unexpected error &lt;1%.</stringProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">true</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables">
+        <collectionProp name="Arguments.arguments" />
+      </elementProp>
+    </TestPlan>
+    <hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Catalog users" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">${__P(loops,-1)}</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">${__P(threads,20)}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${__P(ramp,30)}</stringProp>
+        <stringProp name="ThreadGroup.duration">${__P(duration,180)}</stringProp>
+        <stringProp name="ThreadGroup.delay">0</stringProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+      </ThreadGroup>
+      <hashTree>
+        <ConstantThroughputTimer guiclass="TestBeanGUI" testclass="ConstantThroughputTimer" testname="Total request rate (positive requests/minute)" enabled="true">
+          <intProp name="calcMode">4</intProp>
+          <stringProp name="throughput">${__P(rate,90)}</stringProp>
+        </ConstantThroughputTimer>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="01 Product list" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="Arguments">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">${__P(host,127.0.0.1)}</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(port,8001)}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/api/v1/products/?page_size=12</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.connect_timeout">3000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Check status and business data" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters" />
+            <stringProp name="filename" />
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+try {
+  assert prev.getResponseCode() == '200' : 'Expected HTTP 200, got ' + prev.getResponseCode()
+  def data = new JsonSlurper().parseText(prev.getResponseDataAsString())
+  if (prev.getSampleLabel() == '04 Product detail') {
+    assert data.slug == props.get('slug') : 'Wrong product returned'
+    assert data.name &amp;&amp; data.variants instanceof List &amp;&amp; data.specifications instanceof List
+  } else {
+    assert data.count instanceof Number &amp;&amp; data.results instanceof List
+    assert data.results.size() &gt; 0 &amp;&amp; data.results.size() &lt;= 12
+    data.results.each { p -&gt;
+      assert p.id &amp;&amp; p.slug &amp;&amp; p.name &amp;&amp; p.is_active == true
+      assert p.variants instanceof List &amp;&amp; p.variants.size() &gt; 0
+      if (prev.getSampleLabel().startsWith('02') || prev.getSampleLabel().startsWith('03')) {
+        assert p.name.toLowerCase().contains('laptop') || p.brand_name.toLowerCase().contains('laptop')
+      }
+      if (prev.getSampleLabel().startsWith('03')) {
+        assert p.variants.any { it.is_active &amp;&amp; new BigDecimal(it.price) &lt;= 15000000 }
+      }
+    }
+  }
+} catch (Throwable e) {
+  AssertionResult.setFailure(true)
+  AssertionResult.setFailureMessage(e.toString())
+}
+</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="02 Search laptop" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="Arguments">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">${__P(host,127.0.0.1)}</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(port,8001)}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/api/v1/products/?search=laptop&amp;page_size=12</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.connect_timeout">3000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Check status and business data" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters" />
+            <stringProp name="filename" />
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+try {
+  assert prev.getResponseCode() == '200' : 'Expected HTTP 200, got ' + prev.getResponseCode()
+  def data = new JsonSlurper().parseText(prev.getResponseDataAsString())
+  if (prev.getSampleLabel() == '04 Product detail') {
+    assert data.slug == props.get('slug') : 'Wrong product returned'
+    assert data.name &amp;&amp; data.variants instanceof List &amp;&amp; data.specifications instanceof List
+  } else {
+    assert data.count instanceof Number &amp;&amp; data.results instanceof List
+    assert data.results.size() &gt; 0 &amp;&amp; data.results.size() &lt;= 12
+    data.results.each { p -&gt;
+      assert p.id &amp;&amp; p.slug &amp;&amp; p.name &amp;&amp; p.is_active == true
+      assert p.variants instanceof List &amp;&amp; p.variants.size() &gt; 0
+      if (prev.getSampleLabel().startsWith('02') || prev.getSampleLabel().startsWith('03')) {
+        assert p.name.toLowerCase().contains('laptop') || p.brand_name.toLowerCase().contains('laptop')
+      }
+      if (prev.getSampleLabel().startsWith('03')) {
+        assert p.variants.any { it.is_active &amp;&amp; new BigDecimal(it.price) &lt;= 15000000 }
+      }
+    }
+  }
+} catch (Throwable e) {
+  AssertionResult.setFailure(true)
+  AssertionResult.setFailureMessage(e.toString())
+}
+</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="03 Filter price" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="Arguments">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">${__P(host,127.0.0.1)}</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(port,8001)}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/api/v1/products/?search=laptop&amp;price_max=15000000&amp;sort=price&amp;page_size=12</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.connect_timeout">3000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Check status and business data" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters" />
+            <stringProp name="filename" />
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+try {
+  assert prev.getResponseCode() == '200' : 'Expected HTTP 200, got ' + prev.getResponseCode()
+  def data = new JsonSlurper().parseText(prev.getResponseDataAsString())
+  if (prev.getSampleLabel() == '04 Product detail') {
+    assert data.slug == props.get('slug') : 'Wrong product returned'
+    assert data.name &amp;&amp; data.variants instanceof List &amp;&amp; data.specifications instanceof List
+  } else {
+    assert data.count instanceof Number &amp;&amp; data.results instanceof List
+    assert data.results.size() &gt; 0 &amp;&amp; data.results.size() &lt;= 12
+    data.results.each { p -&gt;
+      assert p.id &amp;&amp; p.slug &amp;&amp; p.name &amp;&amp; p.is_active == true
+      assert p.variants instanceof List &amp;&amp; p.variants.size() &gt; 0
+      if (prev.getSampleLabel().startsWith('02') || prev.getSampleLabel().startsWith('03')) {
+        assert p.name.toLowerCase().contains('laptop') || p.brand_name.toLowerCase().contains('laptop')
+      }
+      if (prev.getSampleLabel().startsWith('03')) {
+        assert p.variants.any { it.is_active &amp;&amp; new BigDecimal(it.price) &lt;= 15000000 }
+      }
+    }
+  }
+} catch (Throwable e) {
+  AssertionResult.setFailure(true)
+  AssertionResult.setFailureMessage(e.toString())
+}
+</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="04 Product detail" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="Arguments">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">${__P(host,127.0.0.1)}</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(port,8001)}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/api/v1/products/${__P(slug)}/</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.connect_timeout">3000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">10000</stringProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Check status and business data" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="parameters" />
+            <stringProp name="filename" />
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+try {
+  assert prev.getResponseCode() == '200' : 'Expected HTTP 200, got ' + prev.getResponseCode()
+  def data = new JsonSlurper().parseText(prev.getResponseDataAsString())
+  if (prev.getSampleLabel() == '04 Product detail') {
+    assert data.slug == props.get('slug') : 'Wrong product returned'
+    assert data.name &amp;&amp; data.variants instanceof List &amp;&amp; data.specifications instanceof List
+  } else {
+    assert data.count instanceof Number &amp;&amp; data.results instanceof List
+    assert data.results.size() &gt; 0 &amp;&amp; data.results.size() &lt;= 12
+    data.results.each { p -&gt;
+      assert p.id &amp;&amp; p.slug &amp;&amp; p.name &amp;&amp; p.is_active == true
+      assert p.variants instanceof List &amp;&amp; p.variants.size() &gt; 0
+      if (prev.getSampleLabel().startsWith('02') || prev.getSampleLabel().startsWith('03')) {
+        assert p.name.toLowerCase().contains('laptop') || p.brand_name.toLowerCase().contains('laptop')
+      }
+      if (prev.getSampleLabel().startsWith('03')) {
+        assert p.variants.any { it.is_active &amp;&amp; new BigDecimal(it.price) &lt;= 15000000 }
+      }
+    }
+  }
+} catch (Throwable e) {
+  AssertionResult.setFailure(true)
+  AssertionResult.setFailureMessage(e.toString())
+}
+</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2220" height="1555" viewBox="0 0 2220 1555" font-family="Arial, sans-serif" fill="#173e43"><rect width="100%" height="100%" fill="white"/><polyline points="200,170 200,360" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="215" y="275" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — avatar — 0..1</text>
+<polyline points="360,100 560,100 560,450 700,450" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="570" y="300" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — author — 0..*</text>
+<polyline points="1080,150 1080,250 970,250 970,350" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1100" y="220" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — product — 0..*</text>
+<polyline points="1700,100 1330,100 1330,450 1240,450" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1340" y="180" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">0..1 — verified_order — 0..*</text>
+<polyline points="1240,400 1390,400 1390,380 1540,380" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1370" y="350" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — photos — 0..*</text>
+<polyline points="1240,650 1540,650" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1280" y="625" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — replies — 0..*</text>
+<polyline points="900,780 900,1010" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="915" y="920" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — votes — 0..*</text>
+<polyline points="1240,720 1300,720 1300,1140 1340,1140" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1320" y="1000" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — reports — 0..*</text>
+<polyline points="200,170 200,230 2140,230 2140,740 2000,740" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1770" y="210" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — author — 0..*</text>
+<polyline points="200,170 450,170 450,1110 650,1110" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="465" y="960" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — user — 0..*</text>
+<polyline points="200,170 400,170 400,1320 1570,1320 1570,1290" fill="none" stroke="#41616b" stroke-width="2"/>
+<text x="1080" y="1345" font-size="16" stroke="white" stroke-width="5" paint-order="stroke">1 — user — 0..*</text>
+<rect x="40" y="40" width="320" height="130" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M40 100h320" stroke="#3f555d"/><rect x="41" y="41" width="318" height="58" fill="#7bc8df"/>
+<text x="52" y="66" font-size="20" font-weight="bold">UserAccount</text>
+<text x="52" y="88" font-size="14">accounts_user</text>
+<text x="52" y="126" font-size="16">Existing entity / reference</text>
+<text x="52" y="151" font-size="16">See original diagram</text>
+<rect x="920" y="40" width="320" height="130" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M920 100h320" stroke="#3f555d"/><rect x="921" y="41" width="318" height="58" fill="#7bc8df"/>
+<text x="932" y="66" font-size="20" font-weight="bold">Product</text>
+<text x="932" y="88" font-size="14">products_product</text>
+<text x="932" y="126" font-size="16">Existing entity / reference</text>
+<text x="932" y="151" font-size="16">See original diagram</text>
+<rect x="1700" y="40" width="320" height="130" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M1700 100h320" stroke="#3f555d"/><rect x="1701" y="41" width="318" height="58" fill="#7bc8df"/>
+<text x="1712" y="66" font-size="20" font-weight="bold">Order</text>
+<text x="1712" y="88" font-size="14">orders_order</text>
+<text x="1712" y="126" font-size="16">Existing entity / reference</text>
+<text x="1712" y="151" font-size="16">See original diagram</text>
+<rect x="40" y="360" width="340" height="220" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M40 420h340" stroke="#3f555d"/><rect x="41" y="361" width="338" height="58" fill="#7bc8df"/>
+<text x="52" y="386" font-size="20" font-weight="bold">UserAvatar</text>
+<text x="52" y="408" font-size="14">accounts_useravatar</text>
+<text x="52" y="446" font-size="16">id: int</text>
+<text x="52" y="471" font-size="16">user: UserAccount</text>
+<text x="52" y="496" font-size="16">content: bytes</text>
+<text x="52" y="521" font-size="16">version: UUID</text>
+<rect x="700" y="350" width="540" height="430" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M700 410h540" stroke="#3f555d"/><rect x="701" y="351" width="538" height="58" fill="#7bc8df"/>
+<text x="712" y="376" font-size="20" font-weight="bold">ProductFeedback</text>
+<text x="712" y="398" font-size="14">products_productfeedback</text>
+<text x="712" y="436" font-size="16">id: int</text>
+<text x="712" y="461" font-size="16">created_at: datetime</text>
+<text x="712" y="486" font-size="16">updated_at: datetime</text>
+<text x="712" y="511" font-size="16">product: Product</text>
+<text x="712" y="536" font-size="16">author: UserAccount</text>
+<text x="712" y="561" font-size="16">kind: str</text>
+<text x="712" y="586" font-size="16">title: str</text>
+<text x="712" y="611" font-size="16">body: str</text>
+<text x="712" y="636" font-size="16">rating: int [optional]</text>
+<text x="712" y="661" font-size="16">verified_order: Order [optional]</text>
+<text x="712" y="686" font-size="16">review_identity: str [optional]</text>
+<text x="712" y="711" font-size="16">status: str</text>
+<rect x="1540" y="290" width="380" height="180" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M1540 350h380" stroke="#3f555d"/><rect x="1541" y="291" width="378" height="58" fill="#7bc8df"/>
+<text x="1552" y="316" font-size="20" font-weight="bold">FeedbackPhoto</text>
+<text x="1552" y="338" font-size="14">products_feedbackphoto</text>
+<text x="1552" y="376" font-size="16">id: int</text>
+<text x="1552" y="401" font-size="16">feedback: ProductFeedback</text>
+<text x="1552" y="426" font-size="16">content: bytes</text>
+<rect x="1540" y="610" width="460" height="300" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M1540 670h460" stroke="#3f555d"/><rect x="1541" y="611" width="458" height="58" fill="#7bc8df"/>
+<text x="1552" y="636" font-size="20" font-weight="bold">FeedbackReply</text>
+<text x="1552" y="658" font-size="14">products_feedbackreply</text>
+<text x="1552" y="696" font-size="16">id: int</text>
+<text x="1552" y="721" font-size="16">created_at: datetime</text>
+<text x="1552" y="746" font-size="16">updated_at: datetime</text>
+<text x="1552" y="771" font-size="16">feedback: ProductFeedback</text>
+<text x="1552" y="796" font-size="16">author: UserAccount</text>
+<text x="1552" y="821" font-size="16">body: str</text>
+<text x="1552" y="846" font-size="16">is_staff_reply: bool</text>
+<text x="1552" y="871" font-size="16">status: str</text>
+<rect x="650" y="1010" width="400" height="200" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M650 1070h400" stroke="#3f555d"/><rect x="651" y="1011" width="398" height="58" fill="#7bc8df"/>
+<text x="662" y="1036" font-size="20" font-weight="bold">FeedbackVote</text>
+<text x="662" y="1058" font-size="14">products_feedbackvote</text>
+<text x="662" y="1096" font-size="16">id: int</text>
+<text x="662" y="1121" font-size="16">feedback: ProductFeedback</text>
+<text x="662" y="1146" font-size="16">user: UserAccount</text>
+<rect x="1340" y="1050" width="460" height="240" rx="5" fill="white" stroke="#3f555d" stroke-width="2"/>
+<path d="M1340 1110h460" stroke="#3f555d"/><rect x="1341" y="1051" width="458" height="58" fill="#7bc8df"/>
+<text x="1352" y="1076" font-size="20" font-weight="bold">FeedbackReport</text>
+<text x="1352" y="1098" font-size="14">products_feedbackreport</text>
+<text x="1352" y="1136" font-size="16">id: int</text>
+<text x="1352" y="1161" font-size="16">created_at: datetime</text>
+<text x="1352" y="1186" font-size="16">updated_at: datetime</text>
+<text x="1352" y="1211" font-size="16">feedback: ProductFeedback</text>
+<text x="1352" y="1236" font-size="16">user: UserAccount</text>
+<text x="1352" y="1261" font-size="16">reason: str</text>
+<text x="40" y="1400" font-size="17">Existing references: UserAccount = accounts.User; Product = products.Product; Order = orders.Order.</text>
+<text x="40" y="1427" font-size="17">REVIEW: rating 1..5 + verified order (COMPLETED/PAID); one review per account/product via unique review_identity.</text>
+<text x="40" y="1454" font-size="17">QUESTION: rating, verified_order, review_identity are NULL. Status: PENDING / APPROVED / HIDDEN.</text>
+<text x="40" y="1481" font-size="17">Vote/report: UNIQUE(feedback_id, user_id). Avatar: UNIQUE(user_id). Photos: maximum 5 per review (service rule).</text>
+<text x="40" y="1508" font-size="17">Original JPG is preserved. Added entities and relations are editable in the draw.io source; fields match Django models.</text></svg>

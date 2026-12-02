@@ -135,6 +135,19 @@ test("link completion returns to profile without merging the anonymous cart", as
     "destination:/profile?google_linked=1",
   );
 });
+
+test("password verification returns to security without merging the anonymous cart", async () => {
+  state.session.user = { id: 12 };
+  await act(async () =>
+    root.render(
+      <Callback path="/auth/google/complete?next=%2Fprofile%2Fchange-password" />,
+    ),
+  );
+  expect(state.merge).not.toHaveBeenCalled();
+  expect(container.textContent).toContain(
+    "destination:/profile/change-password",
+  );
+});
 test("cart merge failure leaves the guest cart available for recovery", async () => {
   state.session.user = { id: 12 };
   state.merge.mockRejectedValueOnce(new Error("Không thể gộp giỏ hàng"));

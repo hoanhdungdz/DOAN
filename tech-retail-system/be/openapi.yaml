@@ -789,8 +789,9 @@ paths:
   /api/v1/auth/{action}/:
     post:
       operationId: v1_auth_create
-      description: 'action: register/login/logout/forgot-password/reset-password/change-password.
-        See API.md for required fields by action; CSRF required for every POST.'
+      description: 'action: register/login/logout/forgot-password/reset-password/change-password/set-password.
+        set-password requires a passwordless account and recent verified OAuth in
+        the same session. CSRF required for every POST; see API.md.'
       parameters:
       - in: path
         name: action
@@ -820,6 +821,175 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionResponse'
           description: ''
+        '400':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '403':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '404':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '409':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '429':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '503':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+  /api/v1/auth/avatar/:
+    get:
+      operationId: v1_auth_avatar_retrieve
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '400':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '403':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '404':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '409':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '429':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '503':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+    post:
+      operationId: v1_auth_avatar_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AvatarUploadRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+          description: ''
+        '400':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '403':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '404':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '409':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '429':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+        '503':
+          description: Structured validation, permission, business or availability
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessError'
+    delete:
+      operationId: v1_auth_avatar_destroy
+      tags:
+      - v1
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
         '400':
           description: Structured validation, permission, business or availability
             error.
@@ -9574,6 +9744,14 @@ components:
           type: string
           writeOnly: true
           minLength: 1
+    AvatarUploadRequest:
+      type: object
+      properties:
+        image:
+          type: string
+          format: binary
+      required:
+      - image
     Balance:
       type: object
       properties:
@@ -9756,7 +9934,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/HistoryItemRequest'
-          maxItems: 6
         product_slug:
           type: string
           maxLength: 250
@@ -12498,6 +12675,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ItemInput'
+        source_label:
+          type: string
+          readOnly: true
+        destination_label:
+          type: string
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -12539,12 +12722,14 @@ components:
       - created_at
       - created_by
       - destination
+      - destination_label
       - dispatched_at
       - id
       - items
       - reason
       - received_at
       - source
+      - source_label
       - status
       - updated_at
     TransferRequest:
@@ -12604,6 +12789,14 @@ components:
           format: email
         full_name:
           type: string
+        has_password:
+          type: boolean
+        can_set_password:
+          type: boolean
+        avatar_version:
+          type: string
+          format: uuid
+          nullable: true
         is_admin:
           type: boolean
         google_linked:
@@ -12619,10 +12812,13 @@ components:
           items:
             type: integer
       required:
+      - avatar_version
+      - can_set_password
       - email
       - facebook_linked
       - full_name
       - google_linked
+      - has_password
       - id
       - is_admin
       - permissions

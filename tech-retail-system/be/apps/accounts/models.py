@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager, Group
 from django.db import models
 from django.db.models.functions import Lower
+import uuid
 
 
 class UserManager(BaseUserManager):
@@ -40,6 +41,12 @@ class User(AbstractUser):
             ("view_audit", "Xem nhật ký nghiệp vụ"),
             ("manage_people", "Quản lý hồ sơ trong chi nhánh"),
         ]
+
+
+class UserAvatar(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="avatar")
+    content = models.BinaryField()
+    version = models.UUIDField(default=uuid.uuid4, editable=False)
 
 
 class Employee(models.Model):

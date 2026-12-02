@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ShoppingBag, MapPin, ShieldCheck } from "lucide-react";
 import useRemote from "../hooks/useRemote";
@@ -8,6 +8,7 @@ import { imageNote } from "../../../shared/productImages";
 import ProductWarranty from "../components/ProductWarranty";
 import ProductCommunity from "../components/ProductCommunity";
 import { productWarranty, warrantyDescription } from "../../../shared/warranty";
+import StructuredData from "../../../shared/StructuredData";
 import {
   Loading,
   ErrorBox,
@@ -25,6 +26,10 @@ export default function ProductDetail() {
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [failure, setFailure] = useState("");
+  // Reset on navigation and once async content arrives, before it is painted.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [slug, loading]);
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   if (!p) return <Empty />;
@@ -149,13 +154,15 @@ export default function ProductDetail() {
                 {p.specifications.map((s) => (
                   <tr key={s.id}>
                     <td>{s.name}</td>
-                    <td>{s.value}</td>
+                    <td>
+                      <StructuredData value={s.value} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {!p.specifications.length && (
-              <p>{p.raw_specs || "Chưa có thông số."}</p>
+              <StructuredData value={p.raw_specs || "Chưa có thông số."} />
             )}
           </section>
         </div>

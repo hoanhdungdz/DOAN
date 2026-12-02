@@ -44,7 +44,9 @@ test.each([true, false])(
     await act(async () =>
       container.querySelector('[aria-label="Mở tư vấn AI"]').click(),
     );
-    expect(api).toHaveBeenCalledWith("features/");
+    expect(api).toHaveBeenCalledWith("features/", {
+      signal: expect.any(AbortSignal),
+    });
     expect(
       container.querySelector('[aria-label="Trợ lý TechRetail"]'),
     ).not.toBeNull();
