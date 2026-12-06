@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -71,10 +72,21 @@ TEMPLATES = [
     }
 ]
 WSGI_APPLICATION = "config.wsgi.application"
+DB_NAME = os.getenv("DB_NAME", "tech_retail")
+DB_TEST_NAME = os.getenv("DB_TEST_NAME", "").strip() or f"test_{DB_NAME}"
+if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", DB_TEST_NAME):
+    raise ImproperlyConfigured(
+        "DB_TEST_NAME must contain 1-64 ASCII letters, digits or underscores."
+    )
+# MySQL on Windows compares database names without case sensitivity.
+if DB_TEST_NAME.casefold() == DB_NAME.casefold():
+    raise ImproperlyConfigured(
+        "DB_TEST_NAME must differ from DB_NAME; tests destroy their database."
+    )
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.mysql",
-        "NAME": os.getenv("DB_NAME", "tech_retail"),
+        "NAME": DB_NAME,
         "USER": os.getenv("DB_USER", ""),
         "PASSWORD": os.getenv("DB_PASSWORD", ""),
         "HOST": os.getenv("DB_HOST", "127.0.0.1"),
@@ -86,7 +98,7 @@ DATABASES = {
             "isolation_level": "read committed",
             "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
         },
-        "TEST": {"CHARSET": "utf8mb4"},
+        "TEST": {"NAME": DB_TEST_NAME, "CHARSET": "utf8mb4"},
     }
 }
 AUTH_USER_MODEL = "accounts.User"
@@ -127,6 +139,7 @@ EMAIL_BACKEND = (
 EMAIL_HOST = os.getenv("EMAIL_HOST", "")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = flag("EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = flag("EMAIL_USE_SSL", False)
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "development@localhost")
