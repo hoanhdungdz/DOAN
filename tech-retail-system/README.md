@@ -113,7 +113,9 @@ Chạy `expire_reservations` mỗi phút bằng Windows Task Scheduler hoặc cr
 
 ## Kiểm thử và build
 
-`test_tech_retail` là database kiểm thử dùng một lần; không chứa dữ liệu cần giữ. Django test runner tạo/xóa nó, không xóa tech_retail.
+Database kiểm thử dùng một lần mặc định là `test_<DB_NAME>` (`test_tech_retail`). Có thể chọn tên riêng bằng `DB_TEST_NAME` trong `be/.env`; cấu hình từ chối tên trùng `DB_NAME`, kể cả khác chữ hoa/thường. Django test runner tạo/xóa database test; giữ `DB_NAME=tech_retail` cho ứng dụng.
+
+Trên máy local đã kiểm tra ngày 06/12/2026, dùng `DB_TEST_NAME=tech0retail` với tài khoản hiện tại ở `127.0.0.1:3306`. Tên này khớp quyền database sẵn có khi MySQL coi `_` là wildcard; đây là lựa chọn riêng của máy này, không phải mặc định cho máy khác. Xem [chẩn đoán lỗi 1044 và cấu hình](docs/TEST_RESULTS.md#cấu-hình-test-database-ngày-06122026). Không đổi `DB_NAME` sang database ứng dụng khác để chạy tests. `--keepdb` vẫn cần quyền tạo database trên MySQL, không khắc phục lỗi 1044. Chạy tuần tự, không thêm `--parallel`: các database clone có hậu tố không khớp quyền hiện tại.
 
 ```powershell
 cd be

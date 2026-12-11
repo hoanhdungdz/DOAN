@@ -1,5 +1,44 @@
 # Kết quả kiểm thử thực chạy
 
+## Cấu hình test database ngày 06/12/2026
+
+### Chẩn đoán MySQL 1044
+
+- Kết nối thực đọc từ `be/.env`: MySQL 8.0.46 tại `127.0.0.1:3306`, `DB_NAME=tech_retail`; `CURRENT_USER()` trả `tech_retail@127.0.0.1`. Không dùng tài khoản root hay thay đổi quyền/server.
+- `SHOW GRANTS` trả `USAGE ON *.*` và `ALL PRIVILEGES ON tech_retail.*`; không có quyền cho `test_tech_retail`. Lệnh chỉ đọc `USE test_tech_retail` tái hiện **1044**. SQL cấp quyền cho `'tech_retail'@'localhost'` trong hướng dẫn cài mới không áp dụng cho tài khoản `@127.0.0.1` trên máy chủ này.
+- `@@partial_revokes=0`: `_` chưa escape trong quyền database khớp một ký tự, kể cả khi tên được bọc bằng backtick. Vì vậy `tech0retail` khớp quyền sẵn có và là database riêng hoàn toàn với `tech_retail`. Kiểm tra `information_schema.SCHEMATA`/`SHOW DATABASES` xác nhận `tech0retail` chưa tồn tại trước lần chạy này. Không dùng tên này như mặc định chung: nếu quyền được escape hoặc bật partial revokes, cần quản trị viên cấp quyền trên database test cho đúng `CURRENT_USER()` ở đúng host/port.
+- Đã đối chiếu [quy tắc GRANT của MySQL 8.0](https://dev.mysql.com/doc/refman/8.0/en/grant.html) và [cách Django 5.2 tạo database test](https://docs.djangoproject.com/en/5.2/topics/testing/overview/). `--keepdb` vẫn thử `CREATE DATABASE` trên MySQL; backend Django thoát khi gặp lỗi 1044, nên không phải cách bỏ qua thiếu quyền. Không đổi sang SQLite vì bộ concurrency kiểm tra khóa bằng hai kết nối MySQL.
+
+### Thay đổi cấu hình và lệnh chạy
+
+`config/settings.py` đọc `DB_TEST_NAME` vào `DATABASES['default']['TEST']['NAME']`; để trống vẫn dùng `test_<DB_NAME>`. Tên test chỉ nhận 1–64 ký tự ASCII chữ/số/underscore và phải khác `DB_NAME` khi so sánh không phân biệt hoa/thường. Sai cấu hình bị chặn trước khi test runner tạo/xóa database. Không thay đổi models, migrations hoặc quyền MySQL.
+
+`be/.env` local được thêm duy nhất biến cấu hình test sau; database ứng dụng và thông tin đăng nhập được giữ nguyên, secrets không đưa vào Git:
+
+```dotenv
+DB_NAME=tech_retail
+DB_TEST_NAME=tech0retail
+```
+
+Chạy từ thư mục `tech-retail-system`:
+
+```powershell
+cd be
+../.venv/Scripts/python.exe manage.py test tests --noinput --verbosity 2
+cd ..
+.venv/Scripts/python.exe -m unittest discover -s tests -p test_database_settings.py -v
+```
+
+Chỉ dùng `tech0retail` cho dữ liệu dùng một lần. Lệnh `--noinput` có thể xóa/tạo lại database test cùng tên đã tồn tại; không chạy backend/UI smoke trên database đó cùng lúc. Chạy tuần tự; `--parallel` tạo thêm tên clone có hậu tố, không khớp quyền hiện có. Nếu cần database truyền thống `test_tech_retail`, quản trị viên phải cấp quyền riêng rồi bỏ `DB_TEST_NAME` local. Không chạy lại bootstrap hoặc trỏ `DB_NAME` sang database thật khác để xử lý lỗi 1044.
+
+### Kiểm chứng và bảo toàn dữ liệu
+
+- **301/301 backend tests PASS**, `Ran 301 tests in 80.255s`, kết thúc `OK` (exit code 0). Django tạo, migrate rồi xóa `tech0retail`; bao gồm các ca đồng thời MySQL về tồn kho và VNPay. `SHOW DATABASES` sau khi chạy xác nhận database test đã được xóa, `tech_retail` vẫn tồn tại.
+- Đối chiếu toàn bộ **54 bảng, 6.404 dòng** trong `tech_retail` bằng giao dịch `READ ONLY` với consistent snapshot: hash từng dòng (sắp xếp trước khi tổng hợp) và `SHOW CREATE TABLE` không đổi; **0 bảng khác biệt**. SHA256 tổng hợp trước/sau cùng là `4ba9d237c200e266f7fcb35405ac9dc8258146d8ba6889e01ea06f4351d0c416`. Không migrate/flush/seed hoặc sửa dữ liệu ứng dụng.
+- Năm kiểm tra cấu hình độc lập không kết nối MySQL đã PASS: tên mặc định, tên tùy chọn giữ nguyên DB ứng dụng, chặn trùng tên/hoa thường/khoảng trắng, kiểm tra theo `DB_NAME` tùy chỉnh, chặn tên không hợp lệ/quá dài. Các ca này nằm ngoài bộ 301 backend tests.
+- Django `check` PASS; `makemigrations --check --dry-run`: không có thay đổi. Ruff check backend/scripts và test cấu hình, Ruff format hai file Python thay đổi, `git diff --check` PASS.
+- Log full suite tại `.runtime/backend-tests-20261206.log` (local, Git bỏ qua). Dấu kiểm tra trước/sau lưu tại `.runtime/test-database-before.json` và `.runtime/test-database-after.json`, chỉ chứa số dòng và SHA256, không chứa dữ liệu hàng hay mật khẩu.
+
 ## Kiểm tra trước khi đẩy main ngày 02/12/2026
 
 - `npm.cmd run test:ui`: 7/7 Node tests và 145/145 Vitest tests thành công, gồm 22 file Vitest. Hai ca trong `CustomerLayout.test.jsx` đã cập nhật kỳ vọng để kiểm tra tín hiệu hủy đi kèm lời gọi `features/`; các phép kiểm bật/tắt và hiển thị chatbot tiếp tục chạy.
