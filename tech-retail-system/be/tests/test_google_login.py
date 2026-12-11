@@ -24,6 +24,7 @@ CALLBACK = "http://testserver/api/v1/auth/google/callback/"
 
 
 @override_settings(
+    DEV_PUBLIC_ORIGIN="",
     GOOGLE_LOGIN_ENABLED=True,
     GOOGLE_CLIENT_ID="test-client.apps.googleusercontent.com",
     GOOGLE_CLIENT_SECRET="test-only-secret",

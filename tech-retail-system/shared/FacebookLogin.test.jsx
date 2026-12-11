@@ -98,6 +98,18 @@ test("button preserves destination and recovers from a failed request", async ()
   expect(container.textContent).toContain("Mất kết nối");
   expect(container.querySelector("button").disabled).toBe(false);
 });
+
+test("failed feature loading offers retry and restores Facebook after recovery", async () => {
+  api.mockRejectedValueOnce(new Error("API unavailable"));
+  await act(async () => root.render(<FacebookSignInButton />));
+  expect(container.textContent).toContain(
+    "Chưa tải được tùy chọn đăng nhập Facebook",
+  );
+  expect(container.textContent).toContain("Thử tải lại đăng nhập Facebook");
+  await act(async () => container.querySelector("button").click());
+  expect(container.textContent).toContain("Đăng nhập bằng Facebook");
+  expect(container.textContent).not.toContain("Thử tải lại");
+});
 test("explicit linking rejects an unexpected authorization host", async () => {
   await act(async () => root.render(<FacebookSignInButton linkAccount />));
   api.mockResolvedValueOnce({ authorization_url: "https://attacker.invalid/" });

@@ -40,36 +40,59 @@ from .passwords import mark_oauth_verified
 CALLBACK_PATH = "/api/v1/auth/facebook/callback/"
 
 
+def configured_callbacks():
+    # An explicit list allows multiple registered frontend origins. Keep the
+    # single-URI setting working for existing installations and callers.
+    candidates = getattr(settings, "FACEBOOK_REDIRECT_URIS", []) or (
+        [settings.FACEBOOK_REDIRECT_URI] if settings.FACEBOOK_REDIRECT_URI else []
+    )
+    callbacks = []
+    for uri in candidates:
+        if not isinstance(uri, str) or re.search(r"[\\\x00-\x20]", uri):
+            continue
+        try:
+            parsed = urlsplit(uri)
+            parsed.port  # Reject malformed ports before selecting a callback.
+        except ValueError:
+            continue
+        if (
+            parsed.scheme in ("http", "https")
+            and parsed.hostname
+            and (
+                parsed.scheme == "https"
+                or (
+                    settings.APP_ENV != "production"
+                    and parsed.hostname in ("localhost", "127.0.0.1")
+                )
+            )
+            and not parsed.username
+            and not parsed.password
+            and not parsed.query
+            and not parsed.fragment
+            and parsed.path == CALLBACK_PATH
+        ):
+            callbacks.append(uri)
+    return callbacks
+
+
 def facebook_ready():
     return bool(
         settings.FACEBOOK_LOGIN_ENABLED
         and settings.FACEBOOK_APP_ID
         and settings.FACEBOOK_APP_SECRET
-        and settings.FACEBOOK_REDIRECT_URI
+        and configured_callbacks()
         and re.fullmatch(r"v\d+\.\d+", settings.FACEBOOK_GRAPH_VERSION)
     )
 
 
 def callback_for(request):
-    uri = settings.FACEBOOK_REDIRECT_URI
-    parsed = urlsplit(uri)
     # Exact originating host preserves state cookies; never redirect the callback to another host.
-    if (
-        parsed.scheme in ("http", "https")
-        and (
-            parsed.scheme == "https"
-            or (settings.APP_ENV != "production" and parsed.hostname in ("localhost", "127.0.0.1"))
-        )
-        and not parsed.username
-        and not parsed.password
-        and not parsed.query
-        and not parsed.fragment
-        and parsed.path == CALLBACK_PATH
-        and request.build_absolute_uri(CALLBACK_PATH) == uri
-    ):
-        return uri
+    current = request.build_absolute_uri(CALLBACK_PATH)
+    for uri in configured_callbacks():
+        if current == uri:
+            return uri
     raise BusinessError(
-        "Địa chỉ web không khớp callback Facebook. Vui lòng mở đúng địa chỉ FACEBOOK_REDIRECT_URI.",
+        "Địa chỉ web này chưa được cấu hình đăng nhập Facebook. Vui lòng mở địa chỉ cửa hàng đã cấu hình.",
         "FACEBOOK_CALLBACK_NOT_CONFIGURED",
         503,
     )
@@ -139,7 +162,7 @@ def claim_attempt(request):
             or not secrets.compare_digest(attempt.session_hash, digest(request.session.session_key))
             or attempt.user_id != (request.user.pk if request.user.is_authenticated else None)
             or request.build_absolute_uri(CALLBACK_PATH) != attempt.redirect_uri
-            or attempt.redirect_uri != settings.FACEBOOK_REDIRECT_URI
+            or attempt.redirect_uri not in configured_callbacks()
         ):
             raise LoginFailure("invalid_state")
         FacebookLoginAttempt.objects.filter(pk=attempt.pk).update(used_at=timezone.now())

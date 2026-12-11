@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { api, errorText } from "./api";
 import { ErrorBox } from "./ui";
+import { useOAuthAvailability } from "./useOAuthAvailability";
 
 export const googleErrors = {
   cancelled: "Bạn đã hủy đăng nhập Google. Bạn có thể thử lại.",
@@ -23,21 +24,25 @@ export function googleErrorMessage(code) {
 }
 
 export default function GoogleSignInButton({ next = "", linkAccount = false }) {
-  const [enabled, setEnabled] = useState(false),
-    [busy, setBusy] = useState(false),
+  const { status, retry } = useOAuthAvailability("google");
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    api("features/")
-      .then((features) => {
-        if (live) setEnabled(features.google_login === true);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (!enabled) return null;
+  if (status === "loading")
+    return (
+      <p role="status" className="subtle">
+        Đang tải đăng nhập Google…
+      </p>
+    );
+  if (status === "error")
+    return (
+      <div className="google-sign-in">
+        <ErrorBox error="Chưa tải được tùy chọn đăng nhập Google." />
+        <button type="button" className="button" onClick={retry}>
+          Thử tải lại đăng nhập Google
+        </button>
+      </div>
+    );
+  if (status !== "enabled") return null;
   return (
     <div className="google-sign-in">
       <ErrorBox error={error} />

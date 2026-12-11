@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+from common.dev_tunnel import validate_origin
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -17,11 +18,15 @@ def csv(name, default):
 
 
 APP_ENV = os.getenv("APP_ENV", "development")
-DEBUG = flag("DJANGO_DEBUG", True)
+DEV_PUBLIC_ORIGIN = validate_origin(os.getenv("DEV_PUBLIC_ORIGIN", ""), APP_ENV)
+# A public development tunnel must never expose Django's debug pages.
+DEBUG = flag("DJANGO_DEBUG", True) and not DEV_PUBLIC_ORIGIN
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY or SECRET_KEY.startswith("CHANGE_ME"):
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in be/.env (do not commit secrets).")
 ALLOWED_HOSTS = csv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
+if DEV_PUBLIC_ORIGIN:
+    ALLOWED_HOSTS.append(DEV_PUBLIC_ORIGIN.removeprefix("https://").split(":")[0])
 MODULES = [
     "accounts",
     "products",
@@ -47,6 +52,7 @@ INSTALLED_APPS = [
     *["apps." + x for x in MODULES],
 ]
 MIDDLEWARE = [
+    "common.dev_tunnel.DevTunnelMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "common.portal_sessions.PortalCookieMiddleware",
@@ -128,6 +134,9 @@ SECURE_SSL_REDIRECT = APP_ENV == "production"
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = csv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:5174")
 CSRF_TRUSTED_ORIGINS = csv("CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http://localhost:5174")
+if DEV_PUBLIC_ORIGIN:
+    CORS_ALLOWED_ORIGINS.append(DEV_PUBLIC_ORIGIN)
+    CSRF_TRUSTED_ORIGINS.append(DEV_PUBLIC_ORIGIN)
 CUSTOMER_FRONTEND_URL = os.getenv("CUSTOMER_FRONTEND_URL", "http://localhost:5173")
 ADMIN_FRONTEND_URL = os.getenv("ADMIN_FRONTEND_URL", "http://localhost:5174")
 EMAIL_DELIVERY_MODE = os.getenv("EMAIL_DELIVERY_MODE", "console")
@@ -160,9 +169,12 @@ FACEBOOK_LOGIN_ENABLED = flag("FACEBOOK_LOGIN_ENABLED")
 FACEBOOK_APP_ID = os.getenv("FACEBOOK_APP_ID", "")
 FACEBOOK_APP_SECRET = os.getenv("FACEBOOK_APP_SECRET", "")
 FACEBOOK_REDIRECT_URI = os.getenv("FACEBOOK_REDIRECT_URI", "")
+FACEBOOK_REDIRECT_URIS = csv("FACEBOOK_REDIRECT_URIS", FACEBOOK_REDIRECT_URI) or (
+    [FACEBOOK_REDIRECT_URI] if FACEBOOK_REDIRECT_URI else []
+)
 FACEBOOK_GRAPH_VERSION = os.getenv("FACEBOOK_GRAPH_VERSION", "v25.0")
 if FACEBOOK_LOGIN_ENABLED and not (
-    FACEBOOK_APP_ID and FACEBOOK_APP_SECRET and FACEBOOK_REDIRECT_URI
+    FACEBOOK_APP_ID and FACEBOOK_APP_SECRET and FACEBOOK_REDIRECT_URIS
 ):
     raise ImproperlyConfigured("Facebook login requires an app ID, secret and registered callback.")
 GEMINI_ENABLED = flag("GEMINI_ENABLED")

@@ -86,6 +86,18 @@ test("a disabled provider never offers a nonfunctional Google button", async () 
   await act(async () => root.render(<GoogleSignInButton />));
   expect(container.querySelector("button")).toBe(null);
 });
+
+test("failed feature loading offers retry and restores Google when the API recovers", async () => {
+  api.mockRejectedValueOnce(new Error("API unavailable"));
+  await act(async () => root.render(<GoogleSignInButton />));
+  expect(container.textContent).toContain(
+    "Chưa tải được tùy chọn đăng nhập Google",
+  );
+  expect(container.textContent).toContain("Thử tải lại đăng nhập Google");
+  await act(async () => container.querySelector("button").click());
+  expect(container.textContent).toContain("Đăng nhập bằng Google");
+  expect(container.textContent).not.toContain("Thử tải lại");
+});
 test("Google button preserves destination, posts through CSRF API and recovers from failure", async () => {
   await act(async () => root.render(<GoogleSignInButton next="/orders/12" />));
   api.mockRejectedValueOnce(new Error("Mất kết nối"));

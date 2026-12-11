@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { api, errorText } from "./api";
 import { ErrorBox } from "./ui";
+import { useOAuthAvailability } from "./useOAuthAvailability";
 
 const messages = {
   cancelled: "Bạn đã hủy đăng nhập Facebook. Bạn có thể thử lại.",
@@ -27,21 +28,25 @@ export default function FacebookSignInButton({
   next = "",
   linkAccount = false,
 }) {
-  const [enabled, setEnabled] = useState(false),
-    [busy, setBusy] = useState(false),
+  const { status, retry } = useOAuthAvailability("facebook");
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    api("features/")
-      .then((f) => {
-        if (live) setEnabled(f.facebook_login === true);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (!enabled) return null;
+  if (status === "loading")
+    return (
+      <p role="status" className="subtle">
+        Đang tải đăng nhập Facebook…
+      </p>
+    );
+  if (status === "error")
+    return (
+      <div className="facebook-sign-in">
+        <ErrorBox error="Chưa tải được tùy chọn đăng nhập Facebook." />
+        <button type="button" className="button" onClick={retry}>
+          Thử tải lại đăng nhập Facebook
+        </button>
+      </div>
+    );
+  if (status !== "enabled") return null;
   return (
     <div className="facebook-sign-in">
       <ErrorBox error={error} />

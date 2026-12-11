@@ -20,10 +20,12 @@ CALLBACK = "http://localhost:5173/api/v1/auth/facebook/callback/"
 
 
 @override_settings(
+    DEV_PUBLIC_ORIGIN="",
     FACEBOOK_LOGIN_ENABLED=True,
     FACEBOOK_APP_ID="123456",
     FACEBOOK_APP_SECRET="test-only-facebook-secret",
     FACEBOOK_REDIRECT_URI=CALLBACK,
+    FACEBOOK_REDIRECT_URIS=[],
     FACEBOOK_GRAPH_VERSION="v25.0",
 )
 class FacebookLoginTests(TestCase):
@@ -126,6 +128,151 @@ class FacebookLoginTests(TestCase):
             self.assertEqual(self.start_response().status_code, 503)
         with override_settings(APP_ENV="production"):
             self.assertEqual(self.start_response().status_code, 503)
+
+    def test_each_registered_loopback_origin_keeps_its_callback_through_login(self):
+        callbacks = [CALLBACK, CALLBACK.replace("localhost", "127.0.0.1")]
+        with override_settings(FACEBOOK_REDIRECT_URIS=callbacks):
+            for callback in callbacks:
+                with self.subTest(callback=callback):
+                    self.client = self.browser()
+                    self.client.defaults["HTTP_HOST"] = urlsplit(callback).netloc
+                    query = self.start({"next": "/checkout"})
+                    self.assertEqual(query["redirect_uri"], callback)
+                    result, calls = self.finish(query)
+                    self.assertEqual(
+                        result["Location"], "/auth/facebook/complete?next=%2Fcheckout&linked=0"
+                    )
+                    self.assertEqual(calls[0].kwargs["params"]["redirect_uri"], callback)
+                    replay, replay_calls = self.finish(query)
+                    self.assertIn("facebook_error=invalid_state", replay["Location"])
+                    self.assertEqual(len(replay_calls), 0)
+
+    def test_callback_list_works_without_the_legacy_single_uri(self):
+        with override_settings(FACEBOOK_REDIRECT_URI="", FACEBOOK_REDIRECT_URIS=[CALLBACK]):
+            self.assertTrue(self.client.get("/api/v1/features/").json()["facebook_login"])
+            self.assertEqual(self.start()["redirect_uri"], CALLBACK)
+
+    def test_host_cannot_change_during_login_even_when_both_are_registered(self):
+        other = CALLBACK.replace("localhost", "127.0.0.1")
+        with override_settings(FACEBOOK_REDIRECT_URIS=[CALLBACK, other]):
+            query = self.start()
+            self.client.defaults["HTTP_HOST"] = urlsplit(other).netloc
+            result, calls = self.finish(query)
+        self.assertIn("facebook_error=invalid_state", result["Location"])
+        self.assertEqual(len(calls), 0)
+        self.assertFalse(SocialIdentity.objects.exists())
+
+    def test_removed_callback_invalidates_pending_attempt(self):
+        other = CALLBACK.replace("localhost", "127.0.0.1")
+        with override_settings(FACEBOOK_REDIRECT_URIS=[CALLBACK, other]):
+            self.client.defaults["HTTP_HOST"] = urlsplit(other).netloc
+            query = self.start()
+        with override_settings(FACEBOOK_REDIRECT_URIS=[CALLBACK]):
+            result, calls = self.finish(query)
+        self.assertIn("facebook_error=invalid_state", result["Location"])
+        self.assertEqual(len(calls), 0)
+
+    def test_unregistered_hostname_and_port_cannot_start_login(self):
+        with override_settings(ALLOWED_HOSTS=["*"], FACEBOOK_REDIRECT_URIS=[CALLBACK]):
+            for host in ("127.0.0.1:5173", "localhost:5174", "localhost.evil.invalid:5173"):
+                with self.subTest(host=host):
+                    self.client = self.browser()
+                    self.client.defaults["HTTP_HOST"] = host
+                    response = self.start_response()
+                    self.assertEqual(response.status_code, 503)
+                    self.assertEqual(response.json()["code"], "FACEBOOK_CALLBACK_NOT_CONFIGURED")
+        self.assertFalse(FacebookLoginAttempt.objects.exists())
+
+    def test_invalid_registered_uris_never_create_an_attempt(self):
+        for callback in (
+            CALLBACK + "?next=https://evil.invalid",
+            CALLBACK + "#fragment",
+            CALLBACK.replace("localhost", "user:password@localhost"),
+            CALLBACK.replace("localhost", "example.invalid"),
+            CALLBACK.replace("/callback/", "/other/"),
+            CALLBACK.replace(":5173", ":invalid"),
+            "http://[",
+        ):
+            with (
+                self.subTest(callback=callback),
+                override_settings(FACEBOOK_REDIRECT_URI="", FACEBOOK_REDIRECT_URIS=[callback]),
+            ):
+                self.assertEqual(self.start_response().status_code, 503)
+        self.assertFalse(FacebookLoginAttempt.objects.exists())
+
+    def test_https_production_callback_keeps_its_exact_origin(self):
+        callback = "https://shop.example.test" + urlsplit(CALLBACK).path
+        with override_settings(
+            APP_ENV="production",
+            ALLOWED_HOSTS=["shop.example.test"],
+            CSRF_TRUSTED_ORIGINS=["https://shop.example.test"],
+            FACEBOOK_REDIRECT_URIS=[callback],
+        ):
+            self.client.defaults["HTTP_HOST"] = "shop.example.test"
+            token = self.client.get("/api/v1/auth/csrf/", secure=True).json()["csrfToken"]
+            response = self.client.post(
+                "/api/v1/auth/facebook/start/",
+                {},
+                format="json",
+                secure=True,
+                HTTP_X_CSRFTOKEN=token,
+                HTTP_ORIGIN="https://shop.example.test",
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            query = parse_qs(urlsplit(response.json()["authorization_url"]).query)
+            self.assertEqual(query["redirect_uri"], [callback])
+        self.assertEqual(FacebookLoginAttempt.objects.count(), 1)
+
+    @override_settings(
+        DEV_PUBLIC_ORIGIN="https://demo.trycloudflare.com",
+        ALLOWED_HOSTS=["demo.trycloudflare.com"],
+        CSRF_TRUSTED_ORIGINS=["https://demo.trycloudflare.com"],
+        FACEBOOK_REDIRECT_URIS=["https://demo.trycloudflare.com" + urlsplit(CALLBACK).path],
+    )
+    def test_https_tunnel_login_preserves_scheme_state_session_and_csrf(self):
+        self.client.defaults.update(
+            HTTP_HOST="demo.trycloudflare.com",
+            HTTP_X_FORWARDED_PROTO="https",
+            REMOTE_ADDR="127.0.0.1",
+            HTTP_ORIGIN="https://demo.trycloudflare.com",
+        )
+        query = self.start({"next": "/checkout"})
+        callback = "https://demo.trycloudflare.com" + urlsplit(CALLBACK).path
+        self.assertEqual(query["redirect_uri"], callback)
+        result, calls = self.finish(query)
+        self.assertEqual(result["Location"], "/auth/facebook/complete?next=%2Fcheckout&linked=0")
+        self.assertEqual(calls[0].kwargs["params"]["redirect_uri"], callback)
+        self.assertTrue(result.cookies["sessionid"]["secure"])
+        self.assertEqual(
+            self.client.get("/api/v1/auth/me/").json()["user"]["email"], "new@test.invalid"
+        )
+        replay, calls = self.finish(query)
+        self.assertIn("facebook_error=invalid_state", replay["Location"])
+        self.assertEqual(len(calls), 0)
+
+    @override_settings(
+        DEV_PUBLIC_ORIGIN="https://127.0.0.1:5173",
+        ALLOWED_HOSTS=["127.0.0.1"],
+        CSRF_TRUSTED_ORIGINS=["https://127.0.0.1:5173"],
+        FACEBOOK_REDIRECT_URIS=["https://127.0.0.1:5173" + urlsplit(CALLBACK).path],
+    )
+    def test_native_ip_https_login_keeps_ip_port_and_customer_session(self):
+        self.client.defaults.update(
+            HTTP_HOST="127.0.0.1:5173",
+            HTTP_X_FORWARDED_PROTO="https",
+            REMOTE_ADDR="127.0.0.1",
+            HTTP_ORIGIN="https://127.0.0.1:5173",
+        )
+        query = self.start({"next": "/checkout"})
+        expected = "https://127.0.0.1:5173" + urlsplit(CALLBACK).path
+        self.assertEqual(query["redirect_uri"], expected)
+        result, calls = self.finish(query)
+        self.assertEqual(result["Location"], "/auth/facebook/complete?next=%2Fcheckout&linked=0")
+        self.assertEqual(calls[0].kwargs["params"]["redirect_uri"], expected)
+        self.assertTrue(result.cookies["sessionid"]["secure"])
+        self.assertEqual(
+            self.client.get("/api/v1/auth/me/").json()["user"]["email"], "new@test.invalid"
+        )
 
     def test_success_checks_provider_and_creates_only_customer_permissions(self):
         result, calls = self.finish(self.start({"next": "/orders/12"}))
