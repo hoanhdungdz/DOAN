@@ -16,4 +16,11 @@ if __name__ == "__main__":
     from common.server import serve_application
 
     print(f"WSGI API: http://{args.host}:{args.port}, {args.threads} workers", flush=True)
-    serve_application(get_wsgi_application(), host=args.host, port=args.port, threads=args.threads)
+    application = get_wsgi_application()
+    from apps.orders.expiry import start_expiry
+
+    stop = start_expiry()
+    try:
+        serve_application(application, host=args.host, port=args.port, threads=args.threads)
+    finally:
+        stop.set()

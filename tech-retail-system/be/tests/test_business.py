@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import Mock, patch
 from django.test import TestCase
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
@@ -18,6 +19,7 @@ from apps.inventory.models import (
 )
 from apps.inventory.services import post_document, transition_transfer
 from apps.orders.models import Order, Invoice
+from apps.orders.expiry import run_expiry
 from apps.orders.services import create_order, transition_order, finish_pos, expire_orders
 from apps.payments.services import record_payment
 from .factories import scenario, checkout, assign
@@ -86,6 +88,38 @@ class BusinessTests(TestCase):
         self.assertEqual(expire_orders(), 0)
         self.s["balance"].refresh_from_db()
         self.assertEqual(self.s["balance"].reserved, 0)
+
+    @patch("apps.orders.expiry.connections.close_all")
+    def test_periodic_expiry_releases_only_overdue_unpaid_orders(self, close):
+        expired, paid, active = self.order(), self.order(), self.order()
+        Order.objects.filter(pk__in=[expired.pk, paid.pk]).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+        Order.objects.filter(pk=paid.pk).update(payment_status="PAID")
+        stop = Mock()
+        stop.wait.side_effect = [False, False, True]
+        run_expiry(stop)
+        stop.wait.assert_called_with(60)
+        self.assertEqual(close.call_count, 2)
+        expired.refresh_from_db()
+        self.assertEqual(expired.status, "CANCELLED")
+        self.assertFalse(expired.reservations.filter(status="ACTIVE").exists())
+        for order in [paid, active]:
+            order.refresh_from_db()
+            self.assertEqual(order.status, "PENDING")
+            self.assertTrue(order.reservations.filter(status="ACTIVE").exists())
+        self.s["balance"].refresh_from_db()
+        self.assertEqual(self.s["balance"].reserved, 2)
+
+    @patch("apps.orders.expiry.connections.close_all")
+    @patch("apps.orders.expiry.expire_orders", side_effect=[RuntimeError("offline"), 0])
+    def test_periodic_expiry_recovers_after_failure(self, expire, close):
+        stop = Mock()
+        stop.wait.side_effect = [False, False, True]
+        with self.assertLogs("apps.orders.expiry", level="ERROR"):
+            run_expiry(stop)
+        self.assertEqual(expire.call_count, 2)
+        self.assertEqual(close.call_count, 2)
 
     def test_checkout_releases_expired_pending_in_same_warehouse(self):
         old = self.order(items=[{"variant": self.s["v"].pk, "quantity": 10}])

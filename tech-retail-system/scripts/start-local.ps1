@@ -106,4 +106,4 @@ foreach ($taskApp in @(@('fe', 5173), @('admin', 5174))) {
 Write-Host 'Ready: all services and API proxies responded successfully.'
 Write-Host 'Customer: http://localhost:5173 | Staff: http://localhost:5174/login'
 Write-Host 'API docs: http://localhost:8000/api/docs/'
-Write-Host 'Development only. Logs in .runtime. Run be/manage.py expire_reservations every minute.'
+Write-Host 'Development only. Logs in .runtime. Django checks expired reservations every minute.'

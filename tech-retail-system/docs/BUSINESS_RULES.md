@@ -12,7 +12,7 @@
 | POS DRAFT | finish | COMPLETED | CASH/BANK_TRANSFER; thu tiền, xuất và invoice atomic |
 | POS DRAFT | cancel | CANCELLED | Không có giữ chỗ |
 
-Không hủy SHIPPED/COMPLETED. Không sửa status bằng PATCH. Không cho khách tự đặt PAID. PENDING hết hạn được kiểm tra khi action và bằng `expire_reservations`; chạy command mỗi phút bằng Task Scheduler/cron. Chưa có worker tự động.
+Không hủy SHIPPED/COMPLETED. Không sửa status bằng PATCH. Không cho khách tự đặt PAID. Với `runserver` và `run_wsgi.py`, backend tự kiểm tra đơn PENDING chưa thanh toán mỗi 60 giây. Đơn hết hạn được hủy và trả lại lượt mã giảm giá cùng hàng đang giữ. Các máy chủ khác cần chạy `expire_reservations` mỗi phút bằng Task Scheduler hoặc cron.
 
 | Đối tượng | Chuyển trạng thái | Hiệu ứng |
 |---|---|---|

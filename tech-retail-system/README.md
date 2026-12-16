@@ -94,7 +94,7 @@ Chứng từ kho nhập/xuất/điều chỉnh có lý do; POSTED không sửa/x
 
 Nhập thêm số lượng từ Sản phẩm/Biến thể & giá/Tồn kho bằng nút **Nhập thêm hàng** (cần quyền kho): chọn kho/SKU, số lượng bổ sung, lý do → Xác nhận nhập kho. Hệ thống tạo và ghi sổ phiếu IN có lịch sử. Checkout chỉ cho chọn kho đủ toàn bộ giỏ, hiển thị tồn từng chi nhánh và kiểm tra lại khi quay về tab. Xem [docs/STOCK_CHECKOUT_FIX.md](docs/STOCK_CHECKOUT_FIX.md).
 
-Chạy `expire_reservations` mỗi phút bằng Windows Task Scheduler hoặc cron, dùng đúng working directory `be` và đường dẫn Python tuyệt đối. Không tự cài lịch lên máy. Checkout cũng giải phóng đơn PENDING đã hết hạn trong kho đang chọn. Đối chiếu định kỳ:
+Khi chạy bằng `manage.py runserver` hoặc `run_wsgi.py` (kể cả `npm run dev` và `npm start`), backend tự kiểm tra mỗi 60 giây và giải phóng hàng của đơn PENDING chưa thanh toán đã hết hạn. Không cần cài lịch Windows. Nếu triển khai bằng máy chủ WSGI khác, hãy chạy `expire_reservations` mỗi phút bằng Task Scheduler hoặc cron. Có thể chạy thủ công và đối chiếu kho bằng các lệnh sau.
 
 ```powershell
 ../.venv/Scripts/python.exe manage.py expire_reservations

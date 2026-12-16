@@ -74,7 +74,12 @@ def cancel_locked(order, actor=None, reason=""):
 
 
 def is_expired(order):
-    return order.status == "PENDING" and order.expires_at and order.expires_at <= timezone.now()
+    return (
+        order.status == "PENDING"
+        and order.payment_status == "UNPAID"
+        and order.expires_at is not None
+        and order.expires_at <= timezone.now()
+    )
 
 
 @transaction.atomic
@@ -109,7 +114,12 @@ def create_order(data, actor, scope, key):
     warehouse = lock_warehouses(data["warehouse"])[0]
     for old in (
         Order.objects.select_for_update()
-        .filter(warehouse=warehouse, status="PENDING", expires_at__lte=timezone.now())
+        .filter(
+            warehouse=warehouse,
+            status="PENDING",
+            payment_status="UNPAID",
+            expires_at__lte=timezone.now(),
+        )
         .order_by("pk")
     ):
         cancel_locked(old, None, "Hết hạn giữ hàng")
@@ -323,7 +333,9 @@ def finish_pos(order_id, actor, key, reference=""):
 
 def expire_orders(warehouse_ids=None):
     count = 0
-    expired = Order.objects.filter(status="PENDING", expires_at__lte=timezone.now())
+    expired = Order.objects.filter(
+        status="PENDING", payment_status="UNPAID", expires_at__lte=timezone.now()
+    )
     if warehouse_ids is not None:
         expired = expired.filter(warehouse_id__in=warehouse_ids)
     ids = list(expired.values_list("id", flat=True))

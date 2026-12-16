@@ -7,9 +7,10 @@ import re
 import time
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import F, Q
+from django.db.models import F, Prefetch, Q, prefetch_related_objects
 from django.utils import timezone
 from common.errors import BusinessError
+from apps.inventory.models import InventoryBalance
 from apps.orders.promotions import available_coupons, coupon_card
 from apps.products.models import ProductVariant, Category, Brand, Product
 from apps.stores.models import Store
@@ -19,46 +20,82 @@ from .provider import GeminiProvider, normalized_vector, ready
 STOP = set(
     "toi ban muon can cho la va cua co nao nhung mot cac voi de duoc trong giup xem ve nay khong hang san pham may tim".split()
 )
-WATCH_SUBJECTS = ("dong ho thong minh", "dong ho", "smartwatch")
+WATCH_PREFIXES = ("Đồng hồ", "Smartwatch", "Apple Watch", "Samsung Galaxy Watch", "Galaxy Watch")
+TV_PREFIXES = ("Tivi ", "Smart Tivi ", "TV ", "Smart TV ")
+# Each alias maps to product name prefixes within its category. Empty means the whole category.
 CATEGORIES = {
-    "laptop": ("laptop", "may tinh xach tay"),
-    "dien thoai": ("dien thoai", "iphone", "smartphone"),
-    "may tinh bang": ("may tinh bang", "ipad", "tablet"),
-    "may tinh de ban": ("mac mini", "may tinh de ban", "desktop"),
-    "man hinh": ("man hinh pc", "man hinh gaming", "monitor"),
-    "am thanh": ("tai nghe", "loa bluetooth", *WATCH_SUBJECTS),
-    "gia dung": ("tivi", "robot hut bui", "smarthome"),
+    "laptop": {"laptop": (), "may tinh xach tay": ()},
+    "dien thoai": {"dien thoai": (), "smartphone": (), "iphone": ("iPhone", "Apple iPhone")},
+    "may tinh bang": {"may tinh bang": (), "tablet": (), "ipad": ("iPad", "Apple iPad")},
+    "may tinh de ban": {
+        "may tinh de ban": (),
+        "desktop": (),
+        "mac mini": ("Mac mini", "Apple Mac mini"),
+    },
+    "man hinh": {"man hinh pc": (), "man hinh gaming": (), "monitor": (), "man hinh": ()},
+    "am thanh": {
+        "am thanh & smartwatch": (),
+        "am thanh": ("Tai nghe", "Loa ", "AirPods", "Apple AirPods"),
+        "tai nghe": ("Tai nghe", "AirPods", "Apple AirPods"),
+        "loa bluetooth": ("Loa Bluetooth",),
+        "loa": ("Loa ",),
+        "dong ho thong minh": WATCH_PREFIXES,
+        "dong ho": WATCH_PREFIXES,
+        "smartwatch": WATCH_PREFIXES,
+    },
+    "gia dung": {
+        "gia dung & smarthome": (),
+        "gia dung": (),
+        "smarthome": (),
+        "tivi": TV_PREFIXES,
+        "tv": TV_PREFIXES,
+        "robot hut bui": ("Robot hút bụi",),
+        "noi chien khong dau": ("Nồi chiên không dầu",),
+        "may loc khong khi": ("Máy lọc không khí",),
+    },
+    "phu kien": {
+        "phu kien": (),
+        "phu kien cong nghe": (),
+        "ban phim": ("Bàn phím",),
+        "chuot": ("Chuột",),
+        "cu sac": ("Củ sạc",),
+    },
 }
 DEFAULT_CHAT_PRODUCTS = 3
-MAX_CHAT_PRODUCTS = 5
-PRODUCT_FAMILIES = {"ipad", "iphone", "mac mini", *WATCH_SUBJECTS}
-CATALOG_GROUPS = {
-    "laptop",
-    "may tinh xach tay",
-    "dien thoai",
-    "smartphone",
-    "may tinh bang",
-    "tablet",
-    "may tinh de ban",
-    "desktop",
-    "man hinh pc",
-    "monitor",
+MAX_CHAT_PRODUCTS = 100
+CATALOG_SUBJECTS = {
+    alias: prefixes for group in CATEGORIES.values() for alias, prefixes in group.items()
 }
+GENERIC_SUBJECTS = {"mau", "san pham", "thiet bi"}
+ALIASES = "|".join(sorted(CATALOG_SUBJECTS, key=len, reverse=True))
 
 
 def _requested_products(question):
-    counts = {"mot": 1, "hai": 2, "ba": 3, "bon": 4, "tu": 4, "nam": 5}
-    subjects = "|".join(sorted({"mau", "san pham", "thiet bi", *PRODUCT_FAMILIES, *CATALOG_GROUPS}))
+    counts = {
+        "mot": 1,
+        "hai": 2,
+        "ba": 3,
+        "bon": 4,
+        "tu": 4,
+        "nam": 5,
+        "sau": 6,
+        "bay": 7,
+        "tam": 8,
+        "chin": 9,
+        "muoi": 10,
+    }
     match = re.match(
         r"^(?:(?:hay )?(?:cho (?:toi|minh)(?: xem)?|tim|liet ke|goi y|dua ra|chon)"
         r"(?: giup (?:toi|minh))? )?(?:danh sach\s+|top\s*)?"
-        rf"([1-{MAX_CHAT_PRODUCTS}]|{'|'.join(counts)})\s+(?=(?:{subjects})\b)",
+        rf"([0-9]+|{'|'.join(counts)})\s+(?=(?:{ALIASES}|mau|san pham|thiet bi)\b)",
         normalize(question).strip(),
     )
     if not match:
         return None, question
     number = match[1]
-    subject = re.sub(r"^(?:mau|san pham|thiet bi) (?=\w)", "", match.string[match.end() :])
+    subject = re.sub(
+        rf"^(?:mau|san pham|thiet bi) (?=(?:{ALIASES})\b)", "", match.string[match.end() :]
+    )
     return int(number) if number.isdigit() else counts[number], subject
 
 
@@ -113,16 +150,14 @@ def criteria(question):
             data["strict_max"] = upper.group(1) == "duoi"
         if lower:
             data["min"] = _money(lower.group(1), lower.group(2) or "")
-    for category in Category.objects.filter(is_active=True):
-        name = normalize(category.name)
-        for group, aliases in CATEGORIES.items():
-            if group in name and any(
-                re.search(r"\b" + re.escape(alias) + r"\b", q) for alias in aliases
-            ):
+    # Prefer the first subject, e.g. "bàn phím iPad" is an accessory, not a tablet.
+    match = re.search(rf"\b({ALIASES})\b", q)
+    if match:
+        group = next(group for group, aliases in CATEGORIES.items() if match[1] in aliases)
+        for category in Category.objects.filter(is_active=True):
+            if group in normalize(category.name):
                 data["category"] = category.pk
                 break
-        if data["category"]:
-            break
     for store in Store.objects.filter(is_active=True):
         aliases = [
             normalize(s).replace("chi nhanh", "").strip() for s in re.split(r"[-—]", store.name)
@@ -203,16 +238,14 @@ def eligible(filters, product_slug=""):
 
 
 def _catalog_subject(variants, subject):
-    if subject in WATCH_SUBJECTS:
-        return variants.filter(
-            Q(product__name__istartswith="Đồng hồ thông minh")
-            | Q(product__name__istartswith="Smartwatch")
-            | Q(product__name__istartswith="Apple Watch")
-            | Q(product__name__istartswith="Samsung Galaxy Watch")
-            | Q(product__name__istartswith="Galaxy Watch")
-        )
-    if subject in PRODUCT_FAMILIES:
-        return variants.filter(product__name__icontains=subject)
+    prefixes = CATALOG_SUBJECTS.get(subject)
+    if prefixes:
+        family = Q()
+        for prefix in prefixes:
+            family |= Q(product__name__istartswith=prefix)
+        return variants.filter(family)
+    if subject == "man hinh gaming":
+        return variants.filter(product__name__icontains="gaming")
     return variants
 
 
@@ -334,16 +367,18 @@ def customer_wording(text):
 
 
 def _product_cards(variants, filters):
+    balances = InventoryBalance.objects.select_related("warehouse__store").filter(
+        warehouse__is_active=True, warehouse__store__is_active=True
+    )
+    if filters["stores"]:
+        balances = balances.filter(warehouse__store_id__in=filters["stores"])
+    prefetch_related_objects(
+        variants, Prefetch("balances", queryset=balances, to_attr="chat_stock")
+    )
     cards = []
     for variant in variants:
-        balances = variant.balances.select_related("warehouse__store").filter(
-            warehouse__is_active=True,
-            warehouse__store__is_active=True,
-        )
-        if filters["stores"]:
-            balances = balances.filter(warehouse__store_id__in=filters["stores"])
         stock_by_store = {}
-        for balance in balances:
+        for balance in variant.chat_stock:
             store = balance.warehouse.store
             stock = stock_by_store.setdefault(store.pk, {"store_name": store.name, "available": 0})
             stock["available"] += balance.available
@@ -407,7 +442,7 @@ def _catalog_list(variants, filters, requested_count=None, *, descending=False):
         answer = f"Danh mục hiện có {len(selected)} mẫu theo điều kiện bạn hỏi."
     else:
         order = "giảm dần" if descending else "tăng dần"
-        answer = f"Đây là các mẫu trong danh mục theo điều kiện bạn hỏi, sắp theo giá {order}."
+        answer = f"Đây là {len(selected)} mẫu theo điều kiện bạn hỏi, sắp theo giá {order}."
     result = _navigation(answer, "/products", "Xem danh mục sản phẩm")
     return {**result, "mode": "lookup", "products": _product_cards(selected, filters)}
 
@@ -416,14 +451,16 @@ def _price_lookup(question, filters, product_slug, requested_count=None):
     if not filters["category"] or filters["max"] is None:
         return None
     # A full match keeps extra requirements (e.g. weight or study use) on the advice path.
-    if not re.fullmatch(
-        r"(?:(?:co|tim) )?(?:laptop|may tinh xach tay|dien thoai|may tinh bang|may tinh de ban)"
+    match = re.fullmatch(
+        rf"(?:(?:co|tim) )?({ALIASES})"
         r"(?: nao)? (?:gia )?(?:duoi|toi da|khong qua) \d+(?:[.,]\d+)*\s*(?:trieu|tr|vnd|dong|₫)"
         r"(?: khong)?[.!?]?",
         normalize(question).strip(),
-    ):
+    )
+    if not match:
         return None
-    return _catalog_list(eligible(filters, product_slug), filters, requested_count)
+    variants = _catalog_subject(eligible(filters, product_slug), match[1])
+    return _catalog_list(variants, filters, requested_count)
 
 
 def _extreme_price_lookup(
@@ -432,34 +469,34 @@ def _extreme_price_lookup(
     q = normalize(question).strip()
     subject = None
     if previous_models:
-        match = re.search(r"\bmau nao (?:gia )?(re|dat) nhat[.!?]?$", q)
+        match = re.search(r"\bmau nao (?:gia )?(re|dat|cao|thap) nhat[.!?]?$", q)
     else:
         match = re.fullmatch(
-            r"(?:(?:tim(?: giup toi)?|cho toi xem) )?"
-            r"(?:(?P<subject>.+?)(?: nao)? )?(?:gia )?"
-            r"(?P<order>re|dat) nhat(?: la (?:mau )?nao)?[.!?]?",
+            r"(?:(?:tim(?: giup toi)?|cho (?:toi|minh)(?: xem)?) )?"
+            rf"(?:(?:mau|san pham|thiet bi) (?=(?:{ALIASES})\b))?"
+            r"(?:(?P<subject>.+?)(?: nao)? )?(?:co )?(?:gia )?"
+            r"(?P<order>re|dat|thap|cao) nhat(?: la (?:mau )?nao)?[.!?]?",
             q,
         )
         if not match:
             return None
         subject = match["subject"]
-        if subject is None or subject == "mau":
+        if subject is None or (subject == "mau" and not requested_count):
             if not filters["category"]:
                 return _navigation("Bạn muốn xem giá của loại thiết bị nào?")
             # Recover the product family from the most recent catalog subject in the topic.
-            aliases = "|".join(sorted({alias for group in CATEGORIES.values() for alias in group}))
             for turn in reversed(normalize(search_question).splitlines()[:-1]):
-                previous_subject = re.search(rf"\b({aliases})\b", turn)
+                previous_subject = re.search(rf"\b({ALIASES})\b", turn)
                 if previous_subject:
                     subject = previous_subject[1]
                     break
-        elif subject not in CATALOG_GROUPS | PRODUCT_FAMILIES | {"san pham", "thiet bi"}:
+        elif subject not in CATALOG_SUBJECTS and subject not in GENERIC_SUBJECTS:
             return None
-        if subject in CATALOG_GROUPS | PRODUCT_FAMILIES and not filters["category"]:
-            return None
+        if subject in CATALOG_SUBJECTS and not filters["category"]:
+            return _catalog_list(ProductVariant.objects.none(), filters, requested_count)
     if not match:
         return None
-    highest = (match[1] if previous_models else match["order"]) == "dat"
+    highest = (match[1] if previous_models else match["order"]) in ("dat", "cao")
 
     variants = _catalog_subject(eligible(filters), subject)
     if highest:
@@ -747,6 +784,13 @@ def consult(
         )
     question = redact(question)
     requested_count, list_subject = _requested_products(question)
+    if requested_count is not None and not 1 <= requested_count <= MAX_CHAT_PRODUCTS:
+        return _navigation(
+            f"Bạn có thể yêu cầu từ 1 đến {MAX_CHAT_PRODUCTS} mẫu mỗi lần. "
+            "Hãy chọn số lượng hoặc thu hẹp theo loại sản phẩm.",
+            "/products",
+            "Xem danh mục sản phẩm",
+        )
     product_limit = requested_count or DEFAULT_CHAT_PRODUCTS
     current_filters = criteria(question)
     budget_increase = _budget_increase(question)
@@ -765,7 +809,7 @@ def consult(
         or bool(
             re.match(
                 r"^(con |vay |so sanh |cai nao|mau nao|loai nao|co mau|re hon|tot hon|"
-                r"(?:gia )?(?:re|dat) nhat\b|"
+                r"(?:gia )?(?:re|dat|cao|thap) nhat\b|"
                 r"(?:duoi|tren|tu|tam|khoang|ngan sach|toi da)\s+\d)",
                 q,
             )
@@ -822,12 +866,19 @@ def consult(
         )
         if context_category != filters["category"]:
             product_slug = ""
+    # The ORM already applies matched brands. Strip them only for parsing the
+    # catalog command, never from the question sent to the advice provider.
+    if filters["brands"] and not previous_models:
+        for brand in Brand.objects.filter(pk__in=filters["brands"]):
+            name = normalize(brand.name).split(" chinh hang")[0].strip()
+            list_subject = re.sub(rf"\b{re.escape(name)}\b", "", normalize(list_subject))
+        list_subject = " ".join(list_subject.split())
     if requested_count and not previous_models:
         product_slug = ""
-        if list_subject.rstrip(".!?") in {"mau", "san pham", "thiet bi"}:
+        if list_subject.rstrip(".!?") in GENERIC_SUBJECTS:
             return _catalog_list(eligible(filters), filters, requested_count)
         subject = list_subject.rstrip(".!?")
-        if filters["category"] and subject in CATALOG_GROUPS | PRODUCT_FAMILIES:
+        if filters["category"] and subject in CATALOG_SUBJECTS:
             variants = _catalog_subject(eligible(filters), subject)
             return _catalog_list(variants, filters, requested_count)
     lookup_question = list_subject if requested_count and not history_questions else search_question

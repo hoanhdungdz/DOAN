@@ -12,7 +12,7 @@ from common.errors import BusinessError
 from apps.ai_consultation.index import documents, sync_index, load_index
 from apps.ai_consultation.provider import GeminiProvider, DIMENSIONS, normalized_vector
 from apps.ai_consultation.rag import consult, criteria, redact
-from apps.products.models import Product, ProductVariant
+from apps.products.models import Category, Product, ProductVariant
 from .factories import scenario
 
 
@@ -386,6 +386,86 @@ class RagTests(TestCase):
         advice = consult("Gợi ý 5 laptop để học online")
         self.assertEqual(advice["mode"], "rag")
         self.assertEqual(len(advice["products"]), 5)
+
+    def add_ranked_variant(self, category, name, price):
+        key = f"ranking-{Product.objects.count()}"
+        product = Product.objects.create(
+            name=name, slug=key, source_id=key, category=category, brand=self.s["p"].brand
+        )
+        return ProductVariant.objects.create(product=product, sku=key, price=price, condition="Mới")
+
+    def test_large_rankings_followups_and_limit(self):
+        category = Category.objects.create(name="Điện thoại", source_key="phones")
+        phones = [
+            self.add_ranked_variant(category, f"Điện thoại {i}", (i + 1) * 1_000_000)
+            for i in range(15)
+        ]
+        for question, expected in [
+            ("top 8 điện thoại đắt nhất", phones[::-1][:8]),
+            ("top 8 điện thoại ASUS đắt nhất", phones[::-1][:8]),
+            ("Cho tôi danh sách 10 mẫu điện thoại rẻ nhất", phones[:10]),
+            ("Liệt kê 12 điện thoại", phones[:12]),
+            ("top 100 điện thoại đắt nhất", phones[::-1]),
+        ]:
+            with self.subTest(question=question):
+                data = self.client.post(
+                    "/api/v1/ai/chat/", {"question": question}, format="json"
+                ).json()
+                self.assertEqual(data["mode"], "lookup")
+                self.assertEqual([p["id"] for p in data["products"]], [v.pk for v in expected])
+        self.assertIn("hiện có 15 mẫu", data["answer"])
+        comparison = self.client.post(
+            "/api/v1/ai/chat/",
+            {
+                "question": "Trong các mẫu vừa giới thiệu, mẫu nào rẻ nhất?",
+                "previous_product_ids": [p["id"] for p in data["products"]],
+            },
+            format="json",
+        )
+        self.assertEqual(comparison.status_code, 200)
+        self.assertEqual([p["id"] for p in comparison.json()["products"]], [phones[0].pk])
+        for count in [0, 101]:
+            response = consult(f"top {count} điện thoại rẻ nhất")
+            self.assertIn("100", response["answer"])
+            self.assertEqual(response["products"], [])
+        self.provider.assert_not_called()
+
+    def test_price_extremes_for_shared_categories(self):
+        home = Category.objects.create(name="Gia dụng & Smarthome", source_key="home")
+        audio = Category.objects.create(name="Âm thanh & Smartwatch", source_key="audio")
+        accessories = Category.objects.create(name="Phụ kiện công nghệ", source_key="accessories")
+        for group, name, price in [
+            (home, "Robot hút bụi A", 3),
+            (home, "Robot hút bụi B", 9),
+            (home, "Smart Tivi A", 10),
+            (home, "Tivi B", 11),
+            (home, "Nồi chiên không dầu C", 1),
+            (audio, "Tai nghe A", 5),
+            (audio, "Tai nghe B", 8),
+            (audio, "Apple Watch SE", 18),
+            (accessories, "Bàn phím iPad Air", 5),
+            (accessories, "Chuột A", 2),
+        ]:
+            self.add_ranked_variant(group, name, price)
+        for question, names in [
+            ("robot hút bụi rẻ nhất", ["Robot hút bụi A"]),
+            ("tivi đắt nhất", ["Tivi B"]),
+            ("TV nào giá thấp nhất?", ["Smart Tivi A"]),
+            ("tai nghe đắt nhất", ["Tai nghe B"]),
+            ("Mẫu tai nghe nào có giá cao nhất?", ["Tai nghe B"]),
+            ("top 10 tai nghe dưới 1 triệu", ["Tai nghe A", "Tai nghe B"]),
+            ("top 8 tai nghe rẻ nhất", ["Tai nghe A", "Tai nghe B"]),
+            ("loa bluetooth rẻ nhất", []),
+            ("phụ kiện rẻ nhất", ["Chuột A"]),
+            ("bàn phím rẻ nhất", ["Bàn phím iPad Air"]),
+        ]:
+            with self.subTest(question=question):
+                response = consult(question)
+                self.assertEqual(response["mode"], "lookup")
+                self.assertEqual([p["name"] for p in response["products"]], names)
+        result = consult("Đắt nhất?", history=[{"question": "robot hút bụi rẻ nhất"}])
+        self.assertEqual(result["products"][0]["name"], "Robot hút bụi B")
+        self.provider.assert_not_called()
 
     def test_extreme_ipad_price_returns_one_live_variant_within_the_requested_scope(self):
         from apps.products.models import Category
