@@ -45,7 +45,7 @@ export default function useVnpayResult(reference, refreshSession) {
       setState((previous) => ({ ...previous, phase: "unconfirmed" }));
     }, WINDOW_MS);
     setState({ phase: "verifying", attempt: null, order: null, error: "" });
-    const publish = (attempt) => {
+    const publish = (attempt, queried = false) => {
       const phase = vnpayOutcome(attempt);
       stopped = phase !== "verifying";
       if (stopped) clearTimeout(watchdog);
@@ -53,7 +53,7 @@ export default function useVnpayResult(reference, refreshSession) {
         phase,
         attempt,
         order,
-        error: phase === "verifying" ? previous.error : "",
+        error: phase === "verifying" && !queried ? previous.error : "",
       }));
     };
     const onError = (error) => {
@@ -102,7 +102,7 @@ export default function useVnpayResult(reference, refreshSession) {
             signal: controller.signal,
           });
           if (!live || stopped) return;
-          publish(attempt);
+          publish(attempt, true);
         }
       } catch (error) {
         if (live && !stopped) onError(error);

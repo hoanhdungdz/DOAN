@@ -61,7 +61,7 @@ import django
 django.setup()
 from django.conf import settings
 d = settings.DATABASES['default']
-print(json.dumps({'host': d['HOST'], 'port': int(d['PORT'] or 3306)}))
+print(json.dumps({'host': d['HOST'], 'port': int(d['PORT'] or 3306), 'customer': settings.CUSTOMER_FRONTEND_URL, 'auto_ipn': settings.APP_ENV == 'development' and settings.VNPAY_SANDBOX_ENABLED and os.getenv('VNPAY_AUTO_IPN', 'true').lower() == 'true'}))
 '@
 $taskDbJson = $taskDbCode | & $taskPython - (Join-Path $taskRoot 'be')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot load Django configuration. Check be/.env and Python requirements.' }
@@ -100,10 +100,14 @@ foreach ($taskApp in @(@('fe', 5173), @('admin', 5174))) {
     }
     # Probe IPv4 loopback directly; browser links below use localhost for OAuth.
     $taskFrontendUrl = "http://127.0.0.1:$($taskApp[1])"
+    if ($taskApp[0] -eq 'fe') { $taskFrontendUrl = $taskDb.customer }
     Wait-TaskReady -Name "$($taskApp[0]) frontend and API proxy" -Probe { Test-TaskJson ($taskFrontendUrl + '/api/v1/auth/me/') 'user' } -StartedProcess $taskFrontendProcess -LogPath $taskFrontendLog
 }
 
 Write-Host 'Ready: all services and API proxies responded successfully.'
-Write-Host 'Customer: http://localhost:5173 | Staff: http://localhost:5174/login'
+Write-Host "Customer: $($taskDb.customer) | Staff: http://localhost:5174/login"
 Write-Host 'API docs: http://localhost:8000/api/docs/'
 Write-Host 'Development only. Logs in .runtime. Django checks expired reservations every minute.'
+if ($taskDb.auto_ipn) {
+    & $taskNode (Join-Path $PSScriptRoot 'start-vnpay-ipn.mjs')
+}

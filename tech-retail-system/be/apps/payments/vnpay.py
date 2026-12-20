@@ -100,6 +100,13 @@ def verified_query(query):
     return data
 
 
+def current_return_url(attempt):
+    # An already issued link embeds its signed return URL. Never rewrite it or
+    # issue another charge for the same pending attempt after a host change.
+    params = parse_qs(urlsplit(attempt.payment_url).query)
+    return params.get("vnp_ReturnUrl") == [settings.VNPAY_RETURN_URL]
+
+
 def public_attempt(attempt, include_url=False):
     data = {
         "reference": attempt.reference.hex,
@@ -151,6 +158,11 @@ def create_attempt(order_id, actor, bank_mode, client_ip):
                 status="PENDING", expires_at__gt=now, bank_mode=bank_mode
             ).first()
             if pending:
+                if not current_return_url(pending):
+                    raise BusinessError(
+                        "Địa chỉ nhận kết quả VNPay đã thay đổi. Hãy chọn “Kiểm tra kết quả thanh toán” trong đơn hàng. Nếu đã quét mã, vui lòng không thanh toán lại.",
+                        "VNPAY_RETURN_URL_CHANGED",
+                    )
                 # Reuse duplicate clicks; an explicit mode change creates a distinct provider request.
                 return pending
             amount = order.grand_total
@@ -414,7 +426,7 @@ def check_attempt(attempt):
     # Sandbox may return an unsigned error envelope without any transaction result.
     if set(data) == {"vnp_ResponseCode", "vnp_Message"} and data["vnp_ResponseCode"] == "99":
         raise BusinessError(
-            "VNPay tạm thời chưa trả kết quả tra cứu. Vui lòng kiểm tra lại sau.",
+            "VNPay sandbox trả lỗi tra cứu (mã 99). Đơn hàng vẫn chờ xác nhận. Nếu đã thanh toán, vui lòng không thanh toán lại.",
             "VNPAY_QUERY_UNAVAILABLE",
             503,
         )

@@ -9,6 +9,8 @@
   "scripts": {
     "start": "node scripts/start-performance.mjs",
     "dev": "node scripts/start-local.mjs",
+    "ipn": "node scripts/start-vnpay-ipn.mjs",
+    "ipn:ssh": "node scripts/start-vnpay-ipn-ssh.mjs",
     "dev:customer": "npm run dev -w fe",
     "dev:admin": "npm run dev -w admin",
     "build": "npm run build -w fe && npm run build -w admin",

@@ -12,6 +12,20 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponseBadRequest
 
 LOCAL_HTTPS_ORIGINS = ("https://localhost:5173", "https://127.0.0.1:5173")
+LOCAL_STORE_ORIGINS = (*LOCAL_HTTPS_ORIGINS, "http://localhost:5173", "http://127.0.0.1:5173")
+
+
+def storefront_urls(dev_origin, storefront, vnpay_return):
+    """Keep local browser returns on the same TLS host as the customer session."""
+    if dev_origin not in LOCAL_HTTPS_ORIGINS or storefront.rstrip("/") not in LOCAL_STORE_ORIGINS:
+        return storefront, vnpay_return
+    # Never infer a payment destination from request headers or a public tunnel.
+    # Preserve absent or invalid paths for the existing VNPay configuration checks.
+    for origin in LOCAL_STORE_ORIGINS:
+        if vnpay_return.startswith(origin + "/"):
+            vnpay_return = dev_origin + vnpay_return[len(origin) :]
+            break
+    return dev_origin, vnpay_return
 
 
 def validate_origin(value, app_env):

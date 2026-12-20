@@ -27,6 +27,8 @@ Script PowerShell hiện có cũng có thể dùng:
 
 Script đợi MySQL sẵn sàng trước khi chạy Django, kiểm tra API catalog có truy cập database và kiểm tra proxy API của cả hai giao diện. Chỉ khi các bước này đạt mới hiện dòng `Ready: all services and API proxies responded successfully.` Có thể chạy lại script khi các dịch vụ đang chạy; script dùng lại các cổng đã sẵn sàng.
 
+Khi bật VNPay sandbox trong development, `npm run dev` và script PowerShell còn tự chạy cổng IPN riêng và lấy URL Cloudflare mới. URL đã kiểm tra thay thế link cũ tại `.runtime/vnpay-ipn/url.txt` và được in trong terminal để cập nhật ở VNPay SIT. Nếu web đã chạy, dùng `npm run ipn`. Có thể tắt tự khởi động IPN bằng `VNPAY_AUTO_IPN=false` trong `be/.env`. Xem [hướng dẫn IPN](docs/VNPAY_SANDBOX.md). Cấu hình IPN trong tài khoản VNPay vẫn cần được lưu riêng khi URL đổi.
+
 Nếu script dừng, đọc thông báo lỗi và file log được chỉ ra trong `.runtime`. Lỗi `Can't connect to server` thường cần kiểm tra database đúng host/port trong `be/.env`; MySQL riêng của máy hiện tại là cổng 3307. Không chạy lại script bootstrap hoặc tạo lại database để xử lý lỗi kết nối. Cổng 8000 phục vụ API; dùng đường dẫn `/api/docs/` để mở tài liệu API.
 
 - Khách hàng: http://localhost:5173

@@ -4,7 +4,7 @@
 
 ## Cách dùng
 
-1. Đăng nhập tại `http://localhost:5173`, tạo đơn mới và chọn **VNPay (QR / thẻ ngân hàng)**.
+1. Đăng nhập tại đúng địa chỉ cửa hàng đang chạy, ví dụ `https://127.0.0.1:5173` khi dùng HTTPS cục bộ hoặc `http://localhost:5173` khi dùng HTTP. Tạo đơn mới và chọn **VNPay (QR / thẻ ngân hàng)**.
 2. Mở chi tiết đơn → **Thanh toán ngay**. Website kiểm tra quyền sở hữu và trạng thái đơn, tạo hoặc dùng lại yêu cầu còn hiệu lực, rồi chuyển cùng tab đến VNPay; không cần bấm thêm nút mở cổng.
 3. Trên VNPay chọn **App Ngân hàng và Ví điện tử (VNPay-QR)** để hiển thị QR, hoặc phương thức thẻ thử do VNPay cung cấp. Không dùng tài khoản/ngân hàng thật.
 4. Sau khi VNPay chuyển về website, trang kết quả tự đọc trạng thái và tra cứu QueryDR qua backend nếu giao dịch còn chờ. Trang tự hiển thị thành công, chưa thành công hoặc cần đối soát theo kết quả đã xác minh; không cần bấm **Kiểm tra kết quả thanh toán**. Nếu chưa nhận được kết quả sau khoảng một phút, trang cho thử xác nhận lại, không tự tạo thanh toán khác hoặc coi lỗi mạng là thanh toán thất bại. Nút kiểm tra ở chi tiết đơn vẫn là phương án phục hồi riêng. Không đánh dấu đã thanh toán chỉ vì người dùng quay về trang kết quả.
@@ -32,19 +32,33 @@ VNPAY_RETURN_URL=http://localhost:5173/api/v1/payments/vnpay/return/
 
 Backend chỉ dùng endpoint `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`; từ chối bật sandbox trong APP_ENV=production. Chạy migration từ be: `../.venv/Scripts/python.exe manage.py migrate`, khởi động lại backend. /features/ trả vnpay_sandbox theo cấu hình hợp lệ.
 
-Return URL hiện dùng localhost để người dùng trên máy phát triển trở về cùng phiên đăng nhập. Khi thanh toán từ máy/điện thoại khác, localhost trên thiết bị đó không trỏ về máy phát triển; cần triển khai frontend/return HTTPS tương ứng, đồng nhất CUSTOMER_FRONTEND_URL, trusted origins và cookie. QR sandbox không đồng nghĩa có thể quét bằng mọi ứng dụng ngân hàng thật.
+Khi Vite và Django cùng đặt `DEV_PUBLIC_ORIGIN=https://127.0.0.1:5173` hoặc `https://localhost:5173`, backend tự đồng bộ địa chỉ cửa hàng và đường dẫn trả về VNPay cục bộ trên cổng 5173 theo địa chỉ HTTPS đó. Ví dụ với IP, VNPay sẽ trả trình duyệt về `https://127.0.0.1:5173/api/v1/payments/vnpay/return/`. Cấu hình này giữ nguyên đường dẫn, không tự thay địa chỉ công khai hoặc IPN. Sau khi thay đổi biến môi trường, khởi động lại backend và Vite.
+
+Nếu đã quét mã trước khi đổi địa chỉ và gặp `ERR_EMPTY_RESPONSE`, mở **Đơn hàng của tôi** bằng tài khoản đặt hàng trên địa chỉ HTTPS mới. Chọn đơn vừa quét và bấm **Kiểm tra kết quả thanh toán**. Không quét lại. Hệ thống giữ mã giao dịch cũ để tra cứu và chặn mở lại liên kết đang chờ có địa chỉ trả về cũ. Chỉ xác nhận thu tiền khi nhận được IPN hoặc QueryDR hợp lệ.
 
 ## Bắt buộc khai báo IPN với VNPay
 
-VNPay phải gọi được endpoint HTTPS công khai này (link tunnel hiện tại):
+Nếu Cloudflare liên tục báo DNS ENOTFOUND, có thể chạy `npm run ipn:ssh` để dùng localhost.run. Cần OpenSSH Client. Lệnh xác minh khóa máy chủ theo fingerprint công bố tại https://localhost.run/docs/security và chỉ mở cổng IPN 8010. Chờ dòng `VNPay IPN URL`, sao chép URL từ `.runtime/vnpay-ipn/ssh-url.txt` vào VNPay SIT và giữ tiến trình chạy. URL miễn phí có thể đổi trong lúc chạy, terminal sẽ in URL mới sau khi kiểm tra thành công. Kiểm tra HTTPS chờ tối đa 12 giây cho mỗi lượt để hỗ trợ đường truyền chậm.
 
-```text
-https://gallery-bras-recently-lender.trycloudflare.com/api/v1/payments/vnpay/ipn/
-```
+### Tự lấy URL mới khi chạy dự án
 
-Khai báo URL này cho merchant theo hướng dẫn VNPay; nếu trang quản trị không cho sửa, gửi URL qua kênh hỗ trợ tích hợp VNPay. Return URL không thay thế IPN. Không chỉ đăng ký URL trang chủ rồi coi như đã cấu hình IPN.
+Chạy `npm run dev`. Khi `APP_ENV=development` và `VNPAY_SANDBOX_ENABLED=true`, lệnh tự bật cổng riêng IPN 8010, mở Cloudflare Quick Tunnel và kiểm tra endpoint công khai. URL đã kiểm tra sẽ thay URL cũ tại `.runtime/vnpay-ipn/url.txt`; thông tin tiến trình và thời điểm kiểm tra nằm ở `.runtime/vnpay-ipn/current.json`. Cả hai file nằm trong thư mục bị Git bỏ qua. Không sửa mã nguồn, khóa bí mật, callback Google/Facebook hoặc Return URL của VNPay.
 
-Tunnel do người dùng tự khởi chạy, chuyển tiếp cổng 5173 với Host localhost:5173. Giữ website/backend/tunnel hoạt động khi thử. Link Quick Tunnel đổi khi tạo lại; cần cập nhật IPN tương ứng. Chỉ expose tạm phục vụ thử nghiệm; không sử dụng Vite/Django development server làm hosting production. QueryDR là cách phục hồi xác nhận thiếu, không thay thế cấu hình IPN cho luồng tự động.
+Nếu web đã chạy, dùng `npm run ipn` để khởi động riêng phần IPN. Script PowerShell `scripts/start-local.ps1` cũng tự chạy bước IPN. Cần có `.runtime/tools/cloudflared.exe` trên Windows và giữ terminal đang chạy mở. Nếu thiếu Cloudflared hoặc mạng chưa kết nối được Cloudflare, lệnh `npm run dev` thông báo lỗi phần IPN và tiếp tục giữ web chạy. Đặt `VNPAY_AUTO_IPN=false` trong `be/.env` nếu muốn chủ động bật riêng bằng `npm run ipn`.
+
+Script chỉ công bố URL sau khi nhận HTTP 200 và mã 97 từ yêu cầu thử không có chữ ký, chờ tối đa ba phút cho tunnel và DNS. Chạy lại khi một script IPN khác vẫn hoạt động sẽ dùng lại URL đã kiểm tra của script đó. Khi tunnel dừng, file URL hiện hành bị xóa để tránh dùng nhầm link đã hết hiệu lực. Các tunnel mở thủ công trước đó không bị dừng. Log tại `.runtime/vnpay-ipn/cloudflared.log` cho biết lỗi kết nối hoặc HTTP 429 khi Cloudflare tạm từ chối tạo tunnel mới; không chạy lệnh lặp liên tục nếu gặp lỗi này.
+
+Nếu terminal hiện `Cloudflare assigned ...`, tên miền mới vẫn đang được kiểm tra. Chỉ lấy URL khi hiện `VNPay IPN URL`. Dòng `DNS ENOTFOUND` cho biết máy chưa phân giải được tên miền. Nếu lỗi tồn tại hết thời gian chờ, kiểm tra mạng và DNS hoặc thử lại sau. Không dùng tên miền chỉ mới được cấp để xác nhận thanh toán. `VNPay IPN response 97` là phản hồi dự kiến của yêu cầu kiểm tra thiếu chữ ký.
+
+**Vẫn cần cập nhật URL ở công cụ VNPay SIT khi URL thay đổi.** File URL trên máy không tự thay cấu hình trong tài khoản VNPay. Script in URL đầy đủ trong terminal để dán vào ô **IPN URL** rồi bấm **Cập nhật**. Để giữ nguyên URL qua các lần khởi động, cần dùng một tên miền tunnel cố định hoặc triển khai máy chủ có địa chỉ cố định.
+
+1. Chạy backend trên `127.0.0.1:8000`. Tại thư mục `tech-retail-system`, chạy `node scripts/vnpay-ipn.mjs`. Cổng cục bộ 8010 chỉ chuyển tiếp GET đến đúng đường dẫn IPN. Nó không tự tạo địa chỉ công khai.
+2. Mở `http://127.0.0.1:8010/api/v1/payments/vnpay/ipn/`. Khi thử bằng trình duyệt, mã `97` là bình thường vì không có chữ ký. Mã này chỉ cho biết đường dẫn phản hồi, chưa chứng minh VNPay đã gửi thông báo.
+3. Khi dùng tunnel HTTPS cho sandbox, chọn đích cục bộ `http://127.0.0.1:8010`. Dùng địa chỉ HTTPS công khai đang hoạt động kèm đuôi `/api/v1/payments/vnpay/ipn/` và kiểm tra lại như bước 2. Giữ backend, cổng 8010 và tunnel chạy trong thời gian thử nghiệm.
+4. Đăng nhập [công cụ SIT của VNPay](https://sandbox.vnpayment.vn/vnpaygw-sit-testing/ipn) bằng tài khoản thử nghiệm. Chọn **Cấu hình IPN URL**, chọn đúng mã website, bấm **Sửa**, nhập URL HTTPS đầy đủ và lưu. Cập nhật lại nếu tên miền tunnel thay đổi. Không dán URL có tham số giao dịch, khóa bí mật hoặc địa chỉ loopback vào đây.
+5. Với đơn đã quét, tra cứu đơn cũ trong công cụ VNPay. Nếu VNPay báo thành công nhưng cửa hàng vẫn chờ, kiểm tra khả năng gửi lại IPN cho giao dịch đó hoặc liên hệ hỗ trợ tích hợp. Chỉ đổi URL không đảm bảo thông báo cũ được gửi lại. Không tạo giao dịch mới để xác minh đơn cũ.
+
+Nếu API QueryDR trả mã 99 mà không có kết quả giao dịch đã ký, hệ thống vẫn chờ IPN hoặc lần tra cứu hợp lệ tiếp theo. Nút **Thử xác nhận lại** chỉ tra cứu giao dịch hiện có. Trang quay về sau thanh toán không tự ghi nhận tiền.
 
 ## Kiểm tra phía backend
 

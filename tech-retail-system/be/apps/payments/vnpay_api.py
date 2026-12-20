@@ -19,6 +19,7 @@ from .models import VnpayAttempt
 from .vnpay import (
     check_attempt,
     create_attempt,
+    current_return_url,
     ipn_result,
     public_attempt,
     receive_ipn,
@@ -51,6 +52,7 @@ def status_data(attempt):
             and attempt.expires_at > timezone.now()
             and attempt.order.payment_status == "UNPAID"
             and attempt.order.status != "CANCELLED"
+            and current_return_url(attempt)
         )
         else None
     )

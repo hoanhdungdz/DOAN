@@ -169,13 +169,13 @@ function PaymentResult({ reference, refreshSession }) {
           )}
         </div>
       )}
+      {(phase === "verifying" || phase === "unconfirmed") && error && (
+        <p className="notice">{error}</p>
+      )}
       {phase === "unconfirmed" && (
-        <>
-          <ErrorBox error={error} />
-          <button className="button" onClick={retry}>
-            Thử xác nhận lại
-          </button>
-        </>
+        <button className="button" onClick={retry}>
+          Thử xác nhận lại
+        </button>
       )}
       <div className="vnpay-result-actions">
         <Link
@@ -192,7 +192,9 @@ function PaymentResult({ reference, refreshSession }) {
         <ShieldCheck size={15} aria-hidden="true" />
         {success
           ? "Giao dịch đã được VNPay xác nhận."
-          : "Kết quả được xác minh trực tiếp với VNPay."}
+          : phase === "verifying" || phase === "unconfirmed"
+            ? "Cửa hàng đang chờ kết quả từ VNPay."
+            : "Kết quả được xác minh trực tiếp với VNPay."}
       </p>
       <details className="fine">
         <summary>Chi tiết giao dịch</summary>

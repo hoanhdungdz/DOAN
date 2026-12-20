@@ -133,10 +133,30 @@ test("delayed IPN can finish polling even when QueryDR is temporarily unavailabl
   });
   await render();
   expect(heading()).toBe("Chưa nhận được xác nhận từ VNPay");
+  expect(container.textContent).toContain("VNPay đang bận");
+  expect(container.textContent).not.toContain(
+    "Kết quả được xác minh trực tiếp",
+  );
   expect(container.querySelector(".vnpay-result-icon.spin")).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(4000));
   expect(heading()).toBe("Thanh toán thành công");
+  expect(container.textContent).not.toContain("VNPay đang bận");
   expect(queries()).toHaveLength(1);
+});
+test("a successful pending query clears a previous sandbox error without claiming payment", async () => {
+  let count = 0;
+  api.mockImplementation(async (path) => {
+    if (path === "my-orders/9/") return order;
+    if (path === checkPath && count++ === 0)
+      throw Object.assign(new Error("Lỗi tra cứu (mã 99)"), { status: 503 });
+    return attempt;
+  });
+  await render();
+  expect(container.textContent).toContain("mã 99");
+  await act(async () => vi.advanceTimersByTimeAsync(16000));
+  expect(queries()).toHaveLength(2);
+  expect(container.textContent).not.toContain("mã 99");
+  expect(heading()).toBe("Đang xác nhận thanh toán");
 });
 test("bounded automatic recovery times out honestly and never starts a new payment", async () => {
   await render();

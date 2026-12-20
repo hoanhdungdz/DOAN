@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
-from common.dev_tunnel import validate_origin
+from common.dev_tunnel import storefront_urls, validate_origin
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -137,7 +137,11 @@ CSRF_TRUSTED_ORIGINS = csv("CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http:/
 if DEV_PUBLIC_ORIGIN:
     CORS_ALLOWED_ORIGINS.append(DEV_PUBLIC_ORIGIN)
     CSRF_TRUSTED_ORIGINS.append(DEV_PUBLIC_ORIGIN)
-CUSTOMER_FRONTEND_URL = os.getenv("CUSTOMER_FRONTEND_URL", "http://localhost:5173")
+CUSTOMER_FRONTEND_URL, VNPAY_RETURN_URL = storefront_urls(
+    DEV_PUBLIC_ORIGIN,
+    os.getenv("CUSTOMER_FRONTEND_URL", "http://localhost:5173"),
+    os.getenv("VNPAY_RETURN_URL", ""),
+)
 ADMIN_FRONTEND_URL = os.getenv("ADMIN_FRONTEND_URL", "http://localhost:5174")
 EMAIL_DELIVERY_MODE = os.getenv("EMAIL_DELIVERY_MODE", "console")
 EMAIL_BACKEND = (
@@ -193,7 +197,6 @@ RAG_INDEX_PATH = BASE_DIR.parent / ".runtime" / "rag" / "index.json"
 VNPAY_SANDBOX_ENABLED = flag("VNPAY_SANDBOX_ENABLED")
 VNPAY_TMN_CODE = os.getenv("VNPAY_TMN_CODE", "").strip()
 VNPAY_HASH_SECRET = os.getenv("VNPAY_HASH_SECRET", "")
-VNPAY_RETURN_URL = os.getenv("VNPAY_RETURN_URL", "")
 if VNPAY_SANDBOX_ENABLED and (
     APP_ENV == "production" or not (VNPAY_TMN_CODE and VNPAY_HASH_SECRET and VNPAY_RETURN_URL)
 ):

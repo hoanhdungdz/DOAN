@@ -16,6 +16,7 @@ from rest_framework.test import APIClient
 from apps.orders.models import Order
 from apps.orders.services import create_order, transition_order
 from apps.payments.models import PaymentTransaction, VnpayAttempt
+from common.dev_tunnel import storefront_urls
 from common.logging import RedactOAuthQuery
 from .factories import checkout, scenario
 
@@ -216,12 +217,13 @@ class VnpayTests(TestCase):
             self.query(attempt, self.query_response(attempt, vnp_ResponseCode="91"))[0].status_code,
             503,
         )
-        self.assertEqual(
-            self.query(attempt, {"vnp_ResponseCode": "99", "vnp_Message": "Unknown error"})[
-                0
-            ].status_code,
-            503,
+        unavailable, _ = self.query(
+            attempt, {"vnp_ResponseCode": "99", "vnp_Message": "Unexpected error"}
         )
+        self.assertEqual(unavailable.status_code, 503)
+        self.assertIn("mã 99", unavailable.json()["message"])
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, "PENDING")
         self.assertEqual(
             self.query(attempt, {"vnp_ResponseCode": "00", "vnp_Message": "Success"})[
                 0
@@ -289,6 +291,49 @@ class VnpayTests(TestCase):
                 "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?"
             )
         )
+
+    def test_local_https_qr_returns_to_same_session_without_recording_payment(self):
+        origin = "https://127.0.0.1:5173"
+        legacy = "http://localhost:5173"
+        path = "/api/v1/payments/vnpay/return/"
+        store, callback = storefront_urls(origin, legacy, legacy + path)
+        with override_settings(
+            DEV_PUBLIC_ORIGIN=origin,
+            CUSTOMER_FRONTEND_URL=store,
+            VNPAY_RETURN_URL=callback,
+            ALLOWED_HOSTS=["testserver", "127.0.0.1"],
+        ):
+            attempt = self.attempt()
+            params = parse_qs(urlsplit(attempt.payment_url).query)
+            self.assertEqual(params["vnp_ReturnUrl"], [origin + path])
+            response = self.client.get(
+                path,
+                self.signed(self.params(attempt, vnp_CardType="QRCODE")),
+                HTTP_HOST="127.0.0.1:5173",
+                HTTP_X_FORWARDED_PROTO="https",
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(
+                response["Location"], "/payments/vnpay/return?reference=" + attempt.reference.hex
+            )
+            self.assertFalse(PaymentTransaction.objects.exists())
+
+    def test_changed_return_keeps_old_attempt_available_for_reconciliation_only(self):
+        attempt = self.attempt()
+        origin = "https://127.0.0.1:5173"
+        with override_settings(
+            CUSTOMER_FRONTEND_URL=origin,
+            VNPAY_RETURN_URL=origin + "/api/v1/payments/vnpay/return/",
+        ):
+            status = self.client.get(f"/api/v1/payments/vnpay/attempts/{attempt.reference.hex}/")
+            self.assertIsNone(status.json()["payment_url"])
+            retry = self.start()
+            self.assertEqual(retry.status_code, 409)
+            self.assertEqual(retry.json()["code"], "VNPAY_RETURN_URL_CHANGED")
+            self.assertEqual(VnpayAttempt.objects.count(), 1)
+            self.assertFalse(PaymentTransaction.objects.exists())
+            result, _ = self.query(attempt)
+            self.assertEqual(result.json()["order_payment_status"], "PAID")
 
     def test_double_click_reuses_unexpired_request(self):
         attempt = self.attempt()

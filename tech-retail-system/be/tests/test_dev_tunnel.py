@@ -2,13 +2,26 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, override_settings
 
-from common.dev_tunnel import DevTunnelMiddleware, validate_origin
+from common.dev_tunnel import DevTunnelMiddleware, storefront_urls, validate_origin
 
 ORIGIN = "https://demo.trycloudflare.com"
 
 
 @override_settings(DEV_PUBLIC_ORIGIN=ORIGIN, ALLOWED_HOSTS=["localhost", "demo.trycloudflare.com"])
 class DevTunnelTests(SimpleTestCase):
+    def test_storefront_only_upgrades_local_vite_urls(self):
+        local = "http://localhost:5173"
+        path = "/api/v1/payments/vnpay/return/"
+        for origin in ("https://127.0.0.1:5173", "https://localhost:5173"):
+            self.assertEqual(storefront_urls(origin, local, local + path), (origin, origin + path))
+            for url in ("", ORIGIN + path, "http://localhost:8000" + path, local + ".evil/"):
+                self.assertEqual(storefront_urls(origin, local, url), (origin, url))
+            self.assertEqual(
+                storefront_urls(origin, ORIGIN, ORIGIN + path), (ORIGIN, ORIGIN + path)
+            )
+        for origin in ("", ORIGIN):
+            self.assertEqual(storefront_urls(origin, local, local + path), (local, local + path))
+
     def test_origin_validation(self):
         self.assertEqual(validate_origin("", "production"), "")
         self.assertEqual(validate_origin(ORIGIN, "development"), ORIGIN)

@@ -4,6 +4,8 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { startVnpayIpn } from "./start-vnpay-ipn.mjs";
+import { jsonReady } from "./startup-probe.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const backend = path.join(root, "be");
@@ -20,10 +22,14 @@ const env = {
 };
 const children = [];
 let stopping = false;
+let ipnSession;
+const startupAbort = new AbortController();
 
 function stop(code) {
   if (stopping) return;
   stopping = true;
+  startupAbort.abort();
+  ipnSession?.stop();
   for (const child of children) {
     if (child.exitCode === null && child.signalCode === null)
       child.kill("SIGTERM");
@@ -46,15 +52,6 @@ function portOpen(host, port) {
     socket.once("error", () => finish(false));
     socket.once("timeout", () => finish(false));
   });
-}
-
-async function jsonReady(url, property) {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
-    return response.ok && Object.hasOwn(await response.json(), property);
-  } catch {
-    return false;
-  }
 }
 
 async function waitReady(name, probe, child) {
@@ -119,7 +116,7 @@ async function main() {
         "django.setup()",
         "from django.conf import settings",
         "d = settings.DATABASES['default']",
-        "print(json.dumps({'host': d['HOST'], 'port': int(d['PORT'] or 3306)}))",
+        "print(json.dumps({'host': d['HOST'], 'port': int(d['PORT'] or 3306), 'customer': settings.CUSTOMER_FRONTEND_URL, 'auto_ipn': settings.APP_ENV == 'development' and settings.VNPAY_SANDBOX_ENABLED and os.getenv('VNPAY_AUTO_IPN', 'true').lower() == 'true'}))",
       ].join("\n"),
     ],
     { cwd: backend, env, encoding: "utf8", windowsHide: true, timeout: 15000 },
@@ -219,18 +216,36 @@ async function main() {
         );
     await waitReady(
       `${app} frontend and API proxy`,
-      () => jsonReady(`http://127.0.0.1:${port}/api/v1/auth/me/`, "user"),
+      () =>
+        jsonReady(
+          `${app === "fe" ? db.customer : "http://127.0.0.1:" + port}/api/v1/auth/me/`,
+          "user",
+        ),
       child,
     );
   }
   console.log("Ready: all services and API proxies responded successfully.");
-  console.log(
-    "Customer: http://localhost:5173 | Staff: http://localhost:5174/login",
-  );
+  console.log(`Customer: ${db.customer} | Staff: http://localhost:5174/login`);
   console.log("API docs: http://localhost:8000/api/docs/");
   console.log(
-    "Ctrl+C stops Django/Vite started here. Existing services and MySQL keep running.",
+    "Ctrl+C stops Django/Vite and the IPN tunnel started here. Existing services and MySQL keep running.",
   );
+  if (db.auto_ipn && !stopping) {
+    try {
+      ipnSession = await startVnpayIpn({
+        root,
+        signal: startupAbort.signal,
+        onExit: (error) => console.error(error.message),
+      });
+    } catch (error) {
+      if (!stopping)
+        console.error(
+          "VNPay IPN startup: " +
+            error.message +
+            " Web services remain running. Retry with npm run ipn.",
+        );
+    }
+  }
 }
 
 main().catch((error) => {
