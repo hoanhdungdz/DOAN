@@ -6,6 +6,7 @@ import { ProductImage } from "../../../shared/ui";
 import { useSession } from "../../../shared/session";
 import "./ProductChat.css";
 
+const MIN_REPLY_DISPLAY_MS = 2000;
 const examples = [
   "Laptop dưới 20 triệu còn hàng ở Cầu Giấy",
   "Chính sách đổi lỗi như thế nào?",
@@ -101,7 +102,7 @@ export default function ProductChat() {
     );
     const slug =
       location.pathname.match(/^\/products\/([a-zA-Z0-9_-]+)\/?$/)?.[1] || "";
-    let timeout;
+    let timeout, displayTimer;
     try {
       const stopWaiting = new Promise((_, reject) => {
         controller.signal.addEventListener(
@@ -115,21 +116,26 @@ export default function ProductChat() {
           );
         }, 65000);
       });
-      const data = await Promise.race([
-        api("ai/chat/", {
-          method: "POST",
-          signal: controller.signal,
-          body: {
-            question: q,
-            history,
-            product_slug: slug,
-            ...(previousProducts && {
-              previous_product_ids: previousProducts.map(
-                (product) => product.id,
-              ),
-            }),
-          },
-        }),
+      const [data] = await Promise.race([
+        Promise.all([
+          api("ai/chat/", {
+            method: "POST",
+            signal: controller.signal,
+            body: {
+              question: q,
+              history,
+              product_slug: slug,
+              ...(previousProducts && {
+                previous_product_ids: previousProducts.map(
+                  (product) => product.id,
+                ),
+              }),
+            },
+          }),
+          new Promise((resolve) => {
+            displayTimer = setTimeout(resolve, MIN_REPLY_DISPLAY_MS);
+          }),
+        ]),
         stopWaiting,
       ]);
       if (version === generation.current && account === currentIdentity.current)
@@ -153,6 +159,7 @@ export default function ProductChat() {
         );
     } finally {
       clearTimeout(timeout);
+      clearTimeout(displayTimer);
       if (version === generation.current) {
         flight.current = null;
         setBusy(false);

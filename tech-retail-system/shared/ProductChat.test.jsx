@@ -34,6 +34,7 @@ const response = {
   ],
 };
 beforeEach(() => {
+  vi.useFakeTimers();
   session.user = { id: 7 };
   api.mockReset();
   api.mockImplementation((path) =>
@@ -46,6 +47,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.useRealTimers();
 });
 const button = (label) => container.querySelector(`[aria-label="${label}"]`);
 async function render(path = "/products/asus-test") {
@@ -76,10 +78,36 @@ async function send(question = "Laptop phù hợp?") {
   );
 }
 
-test("chat shows live server cards, citations, safe text and product context", async () => {
+async function sendAndWaitForReply(question) {
+  await send(question);
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+}
+
+test("shows fast replies after two seconds and slow replies as soon as they arrive", async () => {
   await render();
   await open();
   await send();
+  await act(async () => vi.advanceTimersByTimeAsync(1999));
+  expect(container.textContent).toContain("Đang tìm dữ liệu");
+  expect(container.textContent).not.toContain(response.answer);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(container.textContent).toContain(response.answer);
+
+  let resolve;
+  api.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+  await send("Câu hỏi thứ hai");
+  await act(async () => vi.advanceTimersByTimeAsync(2500));
+  expect(container.textContent).toContain("Đang tìm dữ liệu");
+  await act(async () =>
+    resolve({ ...response, answer: "Câu trả lời thứ hai" }),
+  );
+  expect(container.textContent).toContain("Câu trả lời thứ hai");
+});
+
+test("chat shows live server cards, citations, safe text and product context", async () => {
+  await render();
+  await open();
+  await sendAndWaitForReply();
   expect(api).toHaveBeenLastCalledWith(
     "ai/chat/",
     expect.objectContaining({
@@ -110,12 +138,12 @@ test("chat shows live server cards, citations, safe text and product context", a
 test("comparison sends the latest shown products after the category changes", async () => {
   await render("/");
   await open();
-  await send("Có laptop nào dưới 15 triệu không?");
+  await sendAndWaitForReply("Có laptop nào dưới 15 triệu không?");
   api.mockResolvedValueOnce({
     ...response,
     products: [{ ...response.products[0], id: 9, name: "Máy tính bảng" }],
   });
-  await send("Có máy tính bảng nào để học và ghi chú không?");
+  await sendAndWaitForReply("Có máy tính bảng nào để học và ghi chú không?");
   await send("Trong các mẫu vừa giới thiệu, mẫu nào nhẹ nhất?");
   expect(api.mock.calls.at(-1)[1].body.previous_product_ids).toEqual([9]);
 });
@@ -165,21 +193,19 @@ test("a stalled request releases the composer and allows a retry", async () => {
   await render();
   await open();
   api.mockImplementation((path) =>
-    path === "ai/chat/" ? new Promise(() => {}) : Promise.resolve({ gemini: true }),
+    path === "ai/chat/"
+      ? new Promise(() => {})
+      : Promise.resolve({ gemini: true }),
   );
-  vi.useFakeTimers();
-  try {
-    await send();
-    const signal = api.mock.calls.find(([path]) => path === "ai/chat/")[1].signal;
-    await act(async () => vi.advanceTimersByTimeAsync(65000));
-    expect(signal.aborted).toBe(true);
-    expect(container.textContent).toContain("Máy chủ phản hồi quá chậm");
-    api.mockResolvedValue(response);
-    await act(async () => container.querySelector(".chat-retry").click());
-    expect(container.textContent).toContain(response.answer);
-  } finally {
-    vi.useRealTimers();
-  }
+  await send();
+  const signal = api.mock.calls.find(([path]) => path === "ai/chat/")[1].signal;
+  await act(async () => vi.advanceTimersByTimeAsync(65000));
+  expect(signal.aborted).toBe(true);
+  expect(container.textContent).toContain("Máy chủ phản hồi quá chậm");
+  api.mockResolvedValue(response);
+  await act(async () => container.querySelector(".chat-retry").click());
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(container.textContent).toContain(response.answer);
 });
 
 test("provider failures stay visible with explicit retry and no automatic repeat", async () => {
@@ -217,7 +243,7 @@ test("catalog fallback shows its status, live cards and retains questions for fo
   );
   await render("/products");
   await open();
-  await send("laptop phù hợp cho sinh viên");
+  await sendAndWaitForReply("laptop phù hợp cho sinh viên");
   expect(container.textContent).toContain(
     "Tra cứu danh mục · Tư vấn AI tạm ngừng",
   );
@@ -271,7 +297,7 @@ test("chat guidance links only to local approved destinations", async () => {
   );
   await render("/products");
   await open();
-  await send("Đơn của tôi đâu?");
+  await sendAndWaitForReply("Đơn của tôi đâu?");
   expect(container.querySelector('a[href="/orders"]')).not.toBeNull();
   expect(container.querySelector('a[href="/checkout"]')).not.toBeNull();
   expect(container.querySelector('a[href^="https:"]')).toBeNull();
