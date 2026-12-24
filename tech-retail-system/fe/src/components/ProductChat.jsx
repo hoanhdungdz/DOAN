@@ -93,7 +93,7 @@ export default function ProductChat() {
       (item) => item.products?.length,
     )?.products;
     const history = completed
-      .slice(-3)
+      .slice(-6)
       .map((item) => ({ question: item.question }));
     setQuestion("");
     setBusy(true);

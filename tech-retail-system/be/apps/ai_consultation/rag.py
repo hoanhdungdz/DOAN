@@ -113,7 +113,7 @@ def _money(number, unit):
     try:
         value = (
             Decimal(number.replace(",", ".")) * 1_000_000
-            if unit.startswith("tr")
+            if unit.startswith("tr") or unit in ("m", "cu")
             else Decimal(number.replace(".", "").replace(",", ""))
         )
         return (
@@ -137,13 +137,16 @@ def criteria(question):
         "in_stock": "con hang" in q,
     }
     number = r"(\d+(?:[.,]\d+)*)"
-    unit = r"\s*(trieu|tr\b|vnd|dong|₫)?"
+    unit = r"\s*(trieu\b|tr\b|m\b|cu\b|vnd\b|dong\b|₫)?"
     between = re.search(number + r"\s*(?:-|den|toi)\s*" + number + unit, q)
     if between and between.group(3):
         data["min"] = _money(between.group(1), between.group(3))
         data["max"] = _money(between.group(2), between.group(3))
     else:
-        upper = re.search(r"(duoi|khong qua|toi da|tam|khoang|ngan sach|gia)\s*" + number + unit, q)
+        upper = re.search(
+            r"(duoi|khong qua|toi da|tam|khoang|ngan sach|gia|gan sat|gan|sat)\s*"
+            + number + unit, q
+        )
         lower = re.search(r"(?:tren|it nhat|tu)\s*" + number + unit, q)
         if upper:
             data["max"] = _money(upper.group(2), upper.group(3) or "")
@@ -171,35 +174,137 @@ def criteria(question):
     return data
 
 
-def _budget_increase(question):
-    match = re.search(
-        r"\b(?:tang|nang) (?:muc )?ngan sach them "
-        r"(\d+(?:[.,]\d+)*)\s*(trieu\b|tr\b|vnd\b|dong\b|₫)",
-        normalize(question),
+_AMOUNT = re.compile(r"(?<!\w)(\d+(?:[.,]\d+)*)\s*(trieu\b|tr\b|m\b|cu\b|vnd\b|dong\b|₫)")
+_BUDGET = r"(?:(?:muc )?(?:ngan sach|gia|kinh phi|chi phi|han muc) )?"
+_ADJUSTMENTS = (
+    ("add", rf"(?:tang|nang|cong|bu|chi|bo ra|co|co gang|them vao) {_BUDGET}(?:len )?them"),
+    ("add", rf"(?:tang|nang) {_BUDGET}them khoang"),
+    ("add", r"(?:bu|cong|them|tang gia|tang ngan sach|nang ngan sach)"),
+    ("subtract", rf"(?:giam|bot|cat|tru|ha) {_BUDGET}(?:di|bot|them)"),
+    ("subtract", r"(?:bot|giam|tru)"),
+    ("raise_to", rf"(?:tang|nang|day|nhich) {_BUDGET}(?:len|len muc|toi)"),
+    ("lower_to", rf"(?:giam|ha|bot) {_BUDGET}(?:xuong con|xuong|con|ve)"),
+    ("set", r"(?:doi|chuyen|chot|dat) (?:ngan sach |muc gia )?(?:la|o|thanh|sang|o muc)"),
+)
+
+
+def _provider_pause_key():
+    return (
+        f"ai:provider-pause:{settings.GEMINI_MODEL}:{settings.GEMINI_FALLBACK_MODEL}:"
+        f"{settings.GEMINI_EMBEDDING_MODEL}"
     )
-    return _money(match[1], match[2]) if match else None
 
 
-def _followup_context(question, current_filters, history_questions):
+def _budget_change(question, current, deadline, *, has_history):
+    q = " ".join(normalize(question).split())
+    amounts = list(_AMOUNT.finditer(q))
+    if not amounts or re.search(r"\b(?:ma giam|voucher|tra gop|phi ship|giam gia|khuyen mai)\b", q):
+        return None
+    if len(amounts) != 1:
+        return ("unclear", None) if re.search(r"\b(?:tang|nang|bu|giam) .*them\b", q) else None
+    match = amounts[0]
+    amount = _money(*match.groups())
+    prefix = q[:match.start()].strip()
+    if re.search(
+        r"\b(?:khong|dung|chua|chang) (?:muon |the )?(?:tang|nang|bu|chi|them|giam|bot)\b",
+        prefix,
+    ):
+        return "unclear", None
+    for action, pattern in _ADJUSTMENTS:
+        if re.search(rf"\b{pattern}$", prefix):
+            if not amount or amount != amount.to_integral_value():
+                return "unclear", None
+            return action, amount
+
+    # Ordinary catalog constraints and ranges already have deterministic handling.
+    if current["min"] is not None or current["max"] is not None:
+        return None
+    if not has_history and not re.search(r"\b(?:ngan sach|tang|nang|them|bot|bu|giam|chi)\b", q):
+        return None
+    if not amount or amount != amount.to_integral_value():
+        return "unclear", None
+    # Replaying recent questions for a follow-up should reuse the same interpretation.
+    key = "ai:budget:" + hashlib.sha256(
+        (settings.GEMINI_MODEL + "\n" + question).encode()
+    ).hexdigest()
+    action = cache.get(key)
+    if action is None:
+        if cache.get(_provider_pause_key()):
+            return "unclear", None
+        try:
+            action = GeminiProvider(deadline=deadline).budget_intent(question)
+        except BusinessError:
+            return "unclear", None
+        cache.set(key, action, timeout=600)
+    return None if action == "other" else (action, amount)
+
+
+def _apply_budget(filters, change):
+    action, amount = change
+    old = filters["max"]
+    if action not in ("add", "subtract", "raise_to", "lower_to", "set"):
+        return "Bạn muốn cộng thêm một khoản hay đặt mức mới? Ví dụ “thêm 5 triệu” hoặc “đặt ngân sách là 30 triệu”."
+    if action in ("add", "subtract"):
+        if old is None:
+            return "Bạn đang tìm loại thiết bị nào và ngân sách ban đầu là bao nhiêu?"
+        limit = old + amount if action == "add" else old - amount
+    else:
+        if old is not None and (
+            (action == "raise_to" and amount <= old)
+            or (action == "lower_to" and amount >= old)
+        ):
+            value = f"{amount:,.0f}".replace(",", ".")
+            verb = "thêm" if action == "raise_to" else "bớt"
+            return (
+                f"Bạn muốn {verb} {value} đồng hay đặt ngân sách mới là {value} đồng? "
+                f"Hãy nhập “{verb} {value} đồng” hoặc “đặt ngân sách là {value} đồng”."
+            )
+        limit = amount
+        filters["strict_max"] = False
+    minimum = filters["min"] or 0
+    if not 0 < limit <= 1_000_000_000_000 or limit < minimum or (
+        limit == minimum and filters["strict_max"]
+    ):
+        return "Mức mới không phù hợp với khoảng giá đã chọn. Bạn muốn tìm trong khoảng giá nào?"
+    filters["max"] = limit
+    return None
+
+
+def _followup_context(question, current_filters, history_questions, deadline, change):
     filters = None
     topic = []
     budget_fields = ("min", "max", "strict_max")
     turns = [(turn, criteria(turn)) for turn in history_questions]
-    for turn, current in [*turns, (question, current_filters)]:
-        increase = _budget_increase(turn)
-        if filters is None or (current["category"] and current["category"] != filters["category"]):
+    turns.append((question, current_filters))
+    # Ignore stale adjustments before a change of category or a new explicit cap.
+    start = 0
+    category = None
+    for i, (_, current) in enumerate(turns):
+        if current["category"] and current["category"] != category:
+            category = current["category"]
+            start = i
+    for i, (turn, current) in enumerate(turns[start:], start):
+        adjustment = (
+            change if i == len(turns) - 1
+            else _budget_change(turn, current, deadline, has_history=i > 0)
+        )
+        if filters is None:
             filters = current.copy()
-            topic.clear()
+            if adjustment:
+                filters.update(min=None, max=None, strict_max=False)
         else:
             for field in ("stores", "brands", "in_stock"):
                 if current[field]:
                     filters[field] = current[field]
-            if current["min"] is not None or current["max"] is not None:
+            if not adjustment and (current["min"] is not None or current["max"] is not None):
                 filters.update((field, current[field]) for field in budget_fields)
-        if increase is not None and filters["max"] is not None:
-            filters["max"] += increase
+        if adjustment:
+            error = _apply_budget(filters, adjustment)
+            if error and not any(later["max"] is not None for _, later in turns[i + 1:]):
+                return filters, "", error
         topic.append(turn)
-    return filters, "\n".join(topic)[-4000:]
+    # Keep older catalog constraints locally, without enlarging the RAG prompt.
+    return filters, "\n".join(topic[-4:])[-4000:], None
 
 
 def eligible(filters, product_slug=""):
@@ -234,7 +339,8 @@ def eligible(filters, product_slug=""):
         if filters["stores"]:
             lookup["balances__warehouse__store_id__in"] = filters["stores"]
         qs = qs.filter(**lookup)
-    return qs.distinct().order_by("price", "pk")
+    order = "-price" if filters["max"] is not None else "price"
+    return qs.distinct().order_by(order, "pk")
 
 
 def _catalog_subject(variants, subject):
@@ -434,7 +540,9 @@ def _no_catalog_matches(filters):
     return {**result, "mode": "lookup"}
 
 
-def _catalog_list(variants, filters, requested_count=None, *, descending=False):
+def _catalog_list(variants, filters, requested_count=None, *, descending=None):
+    if descending is None:
+        descending = filters["max"] is not None
     selected = _first_products(variants, requested_count or DEFAULT_CHAT_PRODUCTS)
     if not selected:
         answer = "Chưa tìm thấy mẫu trong danh mục theo điều kiện bạn hỏi."
@@ -447,18 +555,61 @@ def _catalog_list(variants, filters, requested_count=None, *, descending=False):
     return {**result, "mode": "lookup", "products": _product_cards(selected, filters)}
 
 
+_NEAR_BUDGET = re.compile(
+    r"\b(?:(?:gan|sat|gan sat|gan nhat|sat nhat|vua|het|toi uu|tan dung)"
+    r" (?:voi |muc |voi muc |nhat voi )?(?:ngan sach|muc gia|tam gia|gia tran|han muc)"
+    r"|(?:gia )?(?:cao|dat) nhat (?:trong|duoi|theo) (?:muc )?ngan sach"
+    r"|sat tran|(?:gan|sat) \d+\s*(?:trieu|tr|m))\b"
+)
+
+
+def _budget_lookup(filters, search_question, requested_count):
+    """Use live prices and branch balances, independent of the open detail page."""
+    if filters["max"] is None:
+        return _navigation("Bạn muốn chi tối đa bao nhiêu cho sản phẩm này?")
+    if not filters["category"] and not filters["brands"]:
+        return _navigation("Bạn muốn tìm loại thiết bị nào trong ngân sách này?")
+    subject = next(
+        (m[1] for turn in reversed(normalize(search_question).splitlines())
+         if (m := re.search(rf"\b({ALIASES})\b", turn))),
+        None,
+    )
+    variants = _catalog_subject(eligible(filters), subject)
+    selected = _first_products(variants, requested_count or DEFAULT_CHAT_PRODUCTS)
+    if not selected:
+        return _no_catalog_matches(filters) if filters["category"] else _catalog_list([], filters)
+    budget = f"{filters['max']:,.0f}".replace(",", ".")
+    limit = "dưới" if filters["strict_max"] else "tối đa"
+    location = ""
+    if filters["stores"]:
+        names = Store.objects.filter(pk__in=filters["stores"]).values_list("name", flat=True)
+        location = " còn hàng tại " + ", ".join(names)
+    elif filters["in_stock"]:
+        location = " còn hàng"
+    answer = (
+        f"Với ngân sách {limit} {budget} đồng, đây là {len(selected)} mẫu{location} "
+        "có giá gần mức trần nhất, xếp từ cao xuống thấp."
+    )
+    return {**_navigation(answer), "mode": "lookup", "products": _product_cards(selected, filters)}
+
+
 def _price_lookup(question, filters, product_slug, requested_count=None):
     if not filters["category"] or filters["max"] is None:
         return None
     # A full match keeps extra requirements (e.g. weight or study use) on the advice path.
     match = re.fullmatch(
         rf"(?:(?:co|tim) )?({ALIASES})"
-        r"(?: nao)? (?:gia )?(?:duoi|toi da|khong qua) \d+(?:[.,]\d+)*\s*(?:trieu|tr|vnd|dong|₫)"
+        r"(?: nao)? (?:gia )?(?:duoi|toi da|khong qua|ngan sach|tam|khoang) \d+(?:[.,]\d+)*\s*(?:trieu|tr|m|cu|vnd|dong|₫)"
+        r"(?: con hang(?: (?:o|tai) (.+?))?)?"
         r"(?: khong)?[.!?]?",
         normalize(question).strip(),
     )
     if not match:
         return None
+    if match[2]:
+        stores = Store.objects.filter(pk__in=filters["stores"]).values_list("name", flat=True)
+        if not any(match[2].removeprefix("chi nhanh ") in normalize(name) for name in stores):
+            return None
     variants = _catalog_subject(eligible(filters, product_slug), match[1])
     return _catalog_list(variants, filters, requested_count)
 
@@ -499,8 +650,7 @@ def _extreme_price_lookup(
     highest = (match[1] if previous_models else match["order"]) in ("dat", "cao")
 
     variants = _catalog_subject(eligible(filters), subject)
-    if highest:
-        variants = variants.order_by("-price", "pk")
+    variants = variants.order_by("-price" if highest else "price", "pk")
     if requested_count:
         return _catalog_list(variants, filters, requested_count, descending=highest)
 
@@ -546,8 +696,9 @@ def _catalog_fallback(filters, question, product_slug, policy_only, code, reques
         )
         return result
     result["products"] = _product_cards(selected, filters)
+    order = "giảm dần" if filters["max"] is not None else "tăng dần"
     result["answer"] += (
-        "Dưới đây là kết quả lọc cơ bản từ danh mục, sắp theo giá tăng dần. "
+        f"Dưới đây là kết quả lọc cơ bản từ danh mục, sắp theo giá {order}. "
         "Đây chưa phải đánh giá mức phù hợp với nhu cầu sử dụng."
     )
     if requested_count and len(selected) < requested_count:
@@ -708,7 +859,7 @@ def _capacity_lookup(question, filters, product_slug, requested_count=None):
 def _answer_key(question, product_slug, filters, docs, variants):
     # Only public, redacted input is shared. Any source or eligibility change invalidates it.
     payload = {
-        "version": 3,
+        "version": 4,
         "models": [
             settings.GEMINI_MODEL,
             settings.GEMINI_FALLBACK_MODEL,
@@ -793,7 +944,20 @@ def consult(
         )
     product_limit = requested_count or DEFAULT_CHAT_PRODUCTS
     current_filters = criteria(question)
-    budget_increase = _budget_increase(question)
+    change = _budget_change(question, current_filters, deadline, has_history=bool(history))
+    near_budget = bool(_NEAR_BUDGET.search(q))
+    refines_filters = bool(
+        history and not current_filters["category"] and (
+            current_filters["stores"] or current_filters["brands"] or current_filters["in_stock"]
+            or current_filters["max"] is not None
+        )
+    )
+    price_followup = bool(
+        history and re.search(
+            r"\b(?:ngan sach (?:do|nay|cu|vua|tren|cua toi)|muc gia (?:do|nay|tren)"
+            r"|(?:gia )?(?:cao|dat|thap|re) nhat|sat tran|re hon|dat hon)\b", q
+        )
+    )
     previous_models = bool(
         re.search(
             r"\b(?:mau|san pham|thiet bi)(?: [a-z]+){0,3} vua (?:gioi thieu|goi y|de xuat)\b", q
@@ -805,7 +969,10 @@ def consult(
         )
     # Follow-ups retain only recent user questions, never client-provided assistant answers.
     followup = (
-        budget_increase is not None
+        change is not None
+        or near_budget
+        or price_followup
+        or refines_filters
         or bool(
             re.match(
                 r"^(con |vay |so sanh |cai nao|mau nao|loai nao|co mau|re hon|tot hon|"
@@ -830,7 +997,7 @@ def consult(
     history_questions = (
         [
             redact(item["question"])
-            for item in (history or [])[-3:]
+            for item in (history or [])[-6:]
             if not any(
                 token in normalize(item["question"])
                 for token in [
@@ -845,16 +1012,22 @@ def consult(
             )
             and not re.search(r"\btr[a-z0-9]{8,}\b", normalize(item["question"]))
         ]
-        if followup and not previous_models
+        if followup and (not previous_models or near_budget)
         else []
     )
-    filters, search_question = _followup_context(question, current_filters, history_questions)
-    if budget_increase is not None:
+    filters, search_question, error = _followup_context(
+        question, current_filters, history_questions, deadline, change
+    )
+    if error:
+        return _navigation(error)
+    if change is not None:
         if filters["max"] is None or not filters["category"]:
             return _navigation("Bạn đang tìm loại thiết bị nào và ngân sách ban đầu là bao nhiêu?")
         product_slug = ""
+    if near_budget or (history_questions and filters["category"] and followup):
+        product_slug = ""
     if previous_models:
-        filters = {**current_filters, "variant_ids": list(dict.fromkeys(previous_product_ids))}
+        filters = {**filters, "variant_ids": list(dict.fromkeys(previous_product_ids))}
         product_slug = ""
         if re.search(r"\bnhe nhat\b", q):
             return _compare_previous_weights(filters)
@@ -866,6 +1039,19 @@ def consult(
         )
         if context_category != filters["category"]:
             product_slug = ""
+    # Simple budget edits should not depend on which documents Gemini retrieves.
+    # Keep use-case and specification questions on the advice path.
+    needs_advice = re.search(
+        r"\b(?:ram|ssd|pin|nhe|gaming|choi game|van phong|lap trinh|do hoa|"
+        r"giai thich|so sanh|ly do|hoc tap|sinh vien|ghi chu|tot hon|bao hanh)\b",
+        normalize(search_question),
+    )
+    if (near_budget and not needs_advice) or (
+        not previous_models and not needs_advice and filters["max"] is not None
+        and (change or (history_questions and refines_filters))
+        and not re.search(r"\b(?:re|thap) (?:nhat|hon)\b", q)
+    ):
+        return _budget_lookup(filters, search_question, requested_count)
     # The ORM already applies matched brands. Strip them only for parsing the
     # catalog command, never from the question sent to the advice provider.
     if filters["brands"] and not previous_models:
@@ -933,7 +1119,7 @@ def consult(
             if result is not None:
                 return result
             cache.delete(answer_key)
-    pause_key = f"ai:provider-pause:{settings.GEMINI_MODEL}:{settings.GEMINI_FALLBACK_MODEL}:{settings.GEMINI_EMBEDDING_MODEL}"
+    pause_key = _provider_pause_key()
 
     def fallback(error):
         if error.detail.code not in ("AI_PROVIDER_UNAVAILABLE", "AI_QUOTA_EXCEEDED"):
@@ -1013,6 +1199,7 @@ def consult(
             for v in candidates
         ],
         "constraints": {
+            "closest_budget_first": filters["max"] is not None,
             "budget_applied": filters["min"] is not None or filters["max"] is not None,
             "branch_applied": bool(filters["stores"]),
             "brand_applied": bool(filters["brands"]),
