@@ -200,9 +200,6 @@ function PaymentResult({ reference, refreshSession }) {
         <summary>Chi tiết giao dịch</summary>
         <p>Mã tham chiếu: {reference}</p>
       </details>
-      <p className="fine vnpay-result-test">
-        Môi trường thử nghiệm · Không sử dụng thông tin thanh toán thật.
-      </p>
     </section>
   );
 }

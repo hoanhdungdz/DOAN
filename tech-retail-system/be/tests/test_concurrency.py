@@ -30,6 +30,9 @@ class MySQLConcurrencyTests(TransactionTestCase):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(buyer, [1, 2]))
+        print("\nLast unit checkout results", flush=True)
+        for buyer_number, result in enumerate(results, start=1):
+            print(f"buyer{buyer_number} -> {result}", flush=True)
         self.assertCountEqual(results, ["created", "INSUFFICIENT_STOCK"])
         self.assertEqual(Order.objects.count(), 1)
         b = InventoryBalance.objects.get(pk=s["balance"].pk)

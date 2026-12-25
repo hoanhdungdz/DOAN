@@ -51,6 +51,15 @@ VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 def ready():
     uri = urlsplit(settings.VNPAY_RETURN_URL)
     frontend = urlsplit(settings.CUSTOMER_FRONTEND_URL)
+    same_origin = (uri.scheme, uri.netloc) == (frontend.scheme, frontend.netloc)
+    # Only the explicit local TLS setup may receive the informational callback
+    # on localhost and return to the customer's existing 127.0.0.1 session.
+    local_callback = (
+        settings.APP_ENV == "development"
+        and settings.DEV_PUBLIC_ORIGIN == "https://127.0.0.1:5173"
+        and (frontend.scheme, frontend.netloc) == ("https", "127.0.0.1:5173")
+        and (uri.scheme, uri.netloc) == ("https", "localhost:5173")
+    )
     return bool(
         settings.VNPAY_SANDBOX_ENABLED
         and settings.APP_ENV != "production"
@@ -61,7 +70,7 @@ def ready():
         and not uri.query
         and not uri.fragment
         and uri.path == RETURN_PATH
-        and (uri.scheme, uri.netloc) == (frontend.scheme, frontend.netloc)
+        and (same_origin or local_callback)
         and (
             uri.scheme == "https"
             or (uri.scheme == "http" and uri.hostname in ("localhost", "127.0.0.1"))

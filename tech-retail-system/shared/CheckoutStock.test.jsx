@@ -1,9 +1,10 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import CartCheckout from "../fe/src/pages/CartCheckout";
 import RequireAccount from "../fe/src/components/RequireAccount";
+import CustomerLayout from "../fe/src/layouts/CustomerLayout";
 import { checkoutWarehouses } from "./checkoutStock";
 import { api } from "./api";
 
@@ -20,6 +21,7 @@ vi.mock("./session", () => ({
 vi.mock("../fe/src/features/cart/CartContext", () => ({
   useCart: () => ({
     items: state.items,
+    count: state.items.length,
     replace: state.replace,
     clear: state.clear,
     loading: false,
@@ -40,6 +42,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   state.user = { id: 1 };
   state.items = [{ variant: 330, quantity: 1 }];
   state.stock = [
@@ -110,6 +113,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
 });
 const render = (checkout = true) =>
   act(async () =>
@@ -136,6 +140,39 @@ const inputValue = async (input, value) =>
     ).set.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+
+test("opening the cart from the header returns to the top on every click", async () => {
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<CustomerLayout />}>
+            <Route index element={<h1>Trang chủ</h1>} />
+            <Route path="cart" element={<CartCheckout />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  expect(window.scrollTo).not.toHaveBeenCalled();
+
+  const cartLink = container.querySelector(".cart-icon");
+  await act(async () => cartLink.click());
+  expect(container.querySelector("h1").textContent).toBe("Lựa chọn của bạn.");
+  expect(window.scrollTo).toHaveBeenLastCalledWith({
+    top: 0,
+    left: 0,
+    behavior: "instant",
+  });
+
+  window.scrollTo.mockClear();
+  await act(async () => cartLink.click());
+  expect(window.scrollTo).toHaveBeenLastCalledWith({
+    top: 0,
+    left: 0,
+    behavior: "instant",
+  });
+});
 
 test("checkout fills the saved profile and submits an editable recipient without changing the profile", async () => {
   await render();

@@ -2,6 +2,7 @@ import logging
 import re
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -147,6 +148,9 @@ class VnpayReturnView(APIView):
         data = verified_query(request.query_params)
         ref = data.get("vnp_TxnRef", "") if data else ""
         query = {"reference": ref} if re.fullmatch(r"[0-9a-f]{32}", ref) else {"invalid": "1"}
-        response = HttpResponseRedirect("/payments/vnpay/return?" + urlencode(query))
+        # Always return to the configured storefront, including when this callback
+        # is reached directly on the API or through a payment relay/proxy.
+        destination = settings.CUSTOMER_FRONTEND_URL.rstrip("/") + "/payments/vnpay/return"
+        response = HttpResponseRedirect(destination + "?" + urlencode(query))
         response["Referrer-Policy"] = "no-referrer"
         return response

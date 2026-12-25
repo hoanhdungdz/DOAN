@@ -13,7 +13,14 @@ class DevTunnelTests(SimpleTestCase):
         local = "http://localhost:5173"
         path = "/api/v1/payments/vnpay/return/"
         for origin in ("https://127.0.0.1:5173", "https://localhost:5173"):
-            self.assertEqual(storefront_urls(origin, local, local + path), (origin, origin + path))
+            self.assertEqual(
+                storefront_urls(origin, local, local + path),
+                (origin, "https://localhost:5173" + path),
+            )
+            self.assertEqual(
+                storefront_urls(origin, origin, origin + path),
+                (origin, "https://localhost:5173" + path),
+            )
             for url in ("", ORIGIN + path, "http://localhost:8000" + path, local + ".evil/"):
                 self.assertEqual(storefront_urls(origin, local, url), (origin, url))
             self.assertEqual(

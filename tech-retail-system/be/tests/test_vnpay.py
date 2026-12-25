@@ -5,7 +5,7 @@ import json
 import uuid
 from unittest.mock import MagicMock, patch
 from datetime import timedelta
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
@@ -292,31 +292,49 @@ class VnpayTests(TestCase):
             )
         )
 
-    def test_local_https_qr_returns_to_same_session_without_recording_payment(self):
+    def test_local_https_qr_callback_uses_hostname_then_returns_to_customer_session(self):
         origin = "https://127.0.0.1:5173"
         legacy = "http://localhost:5173"
         path = "/api/v1/payments/vnpay/return/"
         store, callback = storefront_urls(origin, legacy, legacy + path)
         with override_settings(
+            APP_ENV="development",
             DEV_PUBLIC_ORIGIN=origin,
             CUSTOMER_FRONTEND_URL=store,
             VNPAY_RETURN_URL=callback,
-            ALLOWED_HOSTS=["testserver", "127.0.0.1"],
+            ALLOWED_HOSTS=["testserver", "127.0.0.1", "localhost"],
         ):
             attempt = self.attempt()
             params = parse_qs(urlsplit(attempt.payment_url).query)
-            self.assertEqual(params["vnp_ReturnUrl"], [origin + path])
+            self.assertEqual(params["vnp_ReturnUrl"], ["https://localhost:5173" + path])
             response = self.client.get(
                 path,
                 self.signed(self.params(attempt, vnp_CardType="QRCODE")),
-                HTTP_HOST="127.0.0.1:5173",
+                HTTP_HOST="localhost:5173",
                 HTTP_X_FORWARDED_PROTO="https",
             )
             self.assertEqual(response.status_code, 302)
             self.assertEqual(
-                response["Location"], "/payments/vnpay/return?reference=" + attempt.reference.hex
+                response["Location"], origin + "/payments/vnpay/return?reference=" + attempt.reference.hex
             )
             self.assertFalse(PaymentTransaction.objects.exists())
+
+    def test_local_qr_callback_exception_does_not_allow_other_origins(self):
+        from apps.payments.vnpay import ready
+
+        path = "/api/v1/payments/vnpay/return/"
+        with override_settings(
+            APP_ENV="development",
+            DEV_PUBLIC_ORIGIN="https://127.0.0.1:5173",
+            CUSTOMER_FRONTEND_URL="https://127.0.0.1:5173",
+        ):
+            with override_settings(VNPAY_RETURN_URL="https://localhost:5173" + path):
+                self.assertTrue(ready())
+                with override_settings(DEV_PUBLIC_ORIGIN=""):
+                    self.assertFalse(ready())
+            for origin in ("https://untrusted.invalid", "https://localhost:5174", "http://localhost:5173"):
+                with self.subTest(origin=origin), override_settings(VNPAY_RETURN_URL=origin + path):
+                    self.assertFalse(ready())
 
     def test_changed_return_keeps_old_attempt_available_for_reconciliation_only(self):
         attempt = self.attempt()
@@ -380,7 +398,7 @@ class VnpayTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
-            response["Location"], "/payments/vnpay/return?reference=" + attempt.reference.hex
+            response["Location"], "https://shop.test.invalid/payments/vnpay/return?reference=" + attempt.reference.hex
         )
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
         forged = APIClient().get(
@@ -388,6 +406,25 @@ class VnpayTests(TestCase):
             {"vnp_TxnRef": attempt.reference.hex, "vnp_ResponseCode": "00"},
         )
         self.assertIn("invalid=1", forged["Location"])
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "UNPAID")
+        self.assertFalse(PaymentTransaction.objects.exists())
+
+    def test_browser_return_uses_configured_storefront_instead_of_proxy_origin(self):
+        attempt = self.attempt()
+        with override_settings(ALLOWED_HOSTS=["sandbox.vnpayment.vn"]):
+            response = APIClient().get(
+                "/api/v1/payments/vnpay/return/",
+                self.signed(self.params(attempt, vnp_CardType="QRCODE")),
+                HTTP_HOST="sandbox.vnpayment.vn",
+                HTTP_X_FORWARDED_HOST="untrusted.invalid",
+                HTTP_X_FORWARDED_PROTO="https",
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            urljoin("https://sandbox.vnpayment.vn/api/v1/payments/vnpay/return/", response["Location"]),
+            "https://shop.test.invalid/payments/vnpay/return?reference=" + attempt.reference.hex,
+        )
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment_status, "UNPAID")
         self.assertFalse(PaymentTransaction.objects.exists())

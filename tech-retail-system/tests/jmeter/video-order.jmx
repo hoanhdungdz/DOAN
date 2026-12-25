@@ -1,27 +1,28 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
     <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Video demo: order" enabled="true">
       <stringProp name="TestPlan.comments">1000 threads, ramp-up 0, one request each. API scenarios require disposable MySQL tables and private fixture CSV; never point order writes at live data. GUI listeners are disabled for CLI load; load JTL files into them offline.</stringProp>
       <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables">
-        <collectionProp name="Arguments.arguments" />
+        <collectionProp name="Arguments.arguments"/>
       </elementProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
     </TestPlan>
     <hashTree>
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="order users" enabled="true">
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="order users">
+        <intProp name="ThreadGroup.num_threads">5</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="One request per user">
+          <stringProp name="LoopController.loops">1</stringProp>
           <boolProp name="LoopController.continue_forever">false</boolProp>
-          <intProp name="LoopController.loops">1</intProp>
         </elementProp>
-        <stringProp name="ThreadGroup.num_threads">${__P(threads,1000)}</stringProp>
-        <stringProp name="ThreadGroup.ramp_time">${__P(ramp,0)}</stringProp>
-        <boolProp name="ThreadGroup.scheduler">false</boolProp>
       </ThreadGroup>
       <hashTree>
-        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Private test accounts and sessions" enabled="true">
-          <stringProp name="filename">${__P(users)}</stringProp>
+        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Private test accounts and sessions">
+          <stringProp name="filename">F:\OneDrive\Documents\VPProjects\đồ án\tech-retail-system\.runtime\jmeter\order-5\users.csv</stringProp>
           <stringProp name="fileEncoding">UTF-8</stringProp>
           <stringProp name="variableNames">user_no,email,password,client_ip,csrf_cookie,csrf_token,session_cookie,idempotency,warehouse,variant1,variant2,expected_total,expected_customer</stringProp>
           <stringProp name="delimiter">,</stringProp>
@@ -31,29 +32,32 @@
           <boolProp name="stopThread">true</boolProp>
           <boolProp name="ignoreFirstLine">false</boolProp>
         </CSVDataSet>
-        <hashTree />
+        <hashTree/>
         <CookieManager guiclass="CookiePanel" testclass="CookieManager" testname="Per-user cookies" enabled="true">
           <collectionProp name="CookieManager.cookies">
             <elementProp name="csrftoken" elementType="Cookie" testname="csrftoken">
-              <stringProp name="Cookie.name">csrftoken</stringProp>
               <stringProp name="Cookie.value">${csrf_cookie}</stringProp>
               <stringProp name="Cookie.domain">127.0.0.1</stringProp>
               <stringProp name="Cookie.path">/</stringProp>
               <boolProp name="Cookie.secure">false</boolProp>
               <longProp name="Cookie.expires">0</longProp>
+              <boolProp name="Cookie.path_specified">true</boolProp>
+              <boolProp name="Cookie.domain_specified">true</boolProp>
             </elementProp>
             <elementProp name="sessionid" elementType="Cookie" testname="sessionid">
-              <stringProp name="Cookie.name">sessionid</stringProp>
               <stringProp name="Cookie.value">${session_cookie}</stringProp>
               <stringProp name="Cookie.domain">127.0.0.1</stringProp>
               <stringProp name="Cookie.path">/</stringProp>
               <boolProp name="Cookie.secure">false</boolProp>
               <longProp name="Cookie.expires">0</longProp>
+              <boolProp name="Cookie.path_specified">true</boolProp>
+              <boolProp name="Cookie.domain_specified">true</boolProp>
             </elementProp>
           </collectionProp>
           <boolProp name="CookieManager.clearEachIteration">false</boolProp>
+          <boolProp name="CookieManager.controlledByThreadGroup">false</boolProp>
         </CookieManager>
-        <hashTree />
+        <hashTree/>
         <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="JSON and session-aware request headers" enabled="true">
           <collectionProp name="HeaderManager.headers">
             <elementProp name="" elementType="Header">
@@ -78,88 +82,181 @@
             </elementProp>
           </collectionProp>
         </HeaderManager>
-        <hashTree />
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="ORDER request" enabled="true">
-          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="Arguments">
-            <collectionProp name="Arguments.arguments">
-              <elementProp name="" elementType="HTTPArgument">
-                <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{"warehouse":${warehouse},"channel":"ONLINE","recipient_name":"JMeter ${user_no}","phone":"0900000000","fulfillment":"PICKUP","payment_method":"COD","items":[{"variant":${variant1},"quantity":1},{"variant":${variant2},"quantity":1}]}</stringProp>
-                <stringProp name="Argument.metadata">=</stringProp>
-              </elementProp>
-            </collectionProp>
-          </elementProp>
-          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+        <hashTree/>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="ORDER request">
+          <intProp name="HTTPSampler.connect_timeout">5000</intProp>
+          <stringProp name="HTTPSampler.response_timeout">${__P(timeout,90000)}</stringProp>
           <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
           <stringProp name="HTTPSampler.port">${__P(port,8002)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
           <stringProp name="HTTPSampler.path">/api/v1/orders/</stringProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
-          <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
-          <stringProp name="HTTPSampler.response_timeout">${__P(timeout,90000)}</stringProp>
-          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
-          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
-          <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments">
+              <elementProp name="" elementType="HTTPArgument">
+                <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                <stringProp name="Argument.value">{&quot;warehouse&quot;:${warehouse},&quot;channel&quot;:&quot;ONLINE&quot;,&quot;recipient_name&quot;:&quot;JMeter ${user_no}&quot;,&quot;phone&quot;:&quot;0900000000&quot;,&quot;fulfillment&quot;:&quot;PICKUP&quot;,&quot;payment_method&quot;:&quot;COD&quot;,&quot;items&quot;:[{&quot;variant&quot;:${variant1},&quot;quantity&quot;:1},{&quot;variant&quot;:${variant2},&quot;quantity&quot;:1}]}</stringProp>
+                <stringProp name="Argument.metadata">=</stringProp>
+              </elementProp>
+            </collectionProp>
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
         </HTTPSamplerProxy>
         <hashTree>
-          <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="Release prepared users together" enabled="true">
-            <stringProp name="groupSize">${__P(threads,1000)}</stringProp>
+          <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="Release prepared users together">
+            <intProp name="groupSize">5</intProp>
             <longProp name="timeoutInMs">30000</longProp>
           </SyncTimer>
-          <hashTree />
+          <hashTree/>
           <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="Capture nonsecret result identifiers" enabled="true">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="cacheKey">true</stringProp>
-            <stringProp name="parameters" />
-            <stringProp name="filename" />
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="filename"></stringProp>
             <stringProp name="script">import groovy.json.JsonSlurper
-vars.put('order_id','');vars.put('business_code','')
+vars.put(&apos;order_id&apos;,&apos;&apos;);vars.put(&apos;business_code&apos;,&apos;&apos;)
 try {
  def data=new JsonSlurper().parseText(prev.getResponseDataAsString())
  if (data instanceof Map) {
-  if(data.id)vars.put('order_id',data.id.toString())
-  if(data.code)vars.put('business_code',data.code.toString())
+  if(data.id)vars.put(&apos;order_id&apos;,data.id.toString())
+  if(data.code)vars.put(&apos;business_code&apos;,data.code.toString())
  }
 }catch(Exception ignored){}
 </stringProp>
           </JSR223PostProcessor>
-          <hashTree />
+          <hashTree/>
           <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Check HTTP and business response" enabled="true">
             <stringProp name="scriptLanguage">groovy</stringProp>
             <stringProp name="cacheKey">true</stringProp>
-            <stringProp name="parameters" />
-            <stringProp name="filename" />
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="filename"></stringProp>
             <stringProp name="script">import groovy.json.JsonSlurper
 try {
- assert prev.getResponseCode() == '201' : 'Expected HTTP 201; got ' + prev.getResponseCode()
+ assert prev.getResponseCode() == &apos;201&apos; : &apos;Expected HTTP 201; got &apos; + prev.getResponseCode()
  def data=new JsonSlurper().parseText(prev.getResponseDataAsString())
- assert data.id &amp;&amp; data.code &amp;&amp; data.status=='PENDING' &amp;&amp; data.payment_status=='UNPAID'
- assert data.customer.toString()==vars.get('expected_customer') : 'Incorrect order owner'
- assert data.items.size()==2 : 'Missing order items'
- assert new BigDecimal(data.grand_total)==new BigDecimal(vars.get('expected_total')) : 'Incorrect total'
+ assert data.id &amp;&amp; data.code &amp;&amp; data.status==&apos;PENDING&apos; &amp;&amp; data.payment_status==&apos;UNPAID&apos;
+ assert data.customer.toString()==vars.get(&apos;expected_customer&apos;) : &apos;Incorrect order owner&apos;
+ assert data.items.size()==2 : &apos;Missing order items&apos;
+ assert new BigDecimal(data.grand_total)==new BigDecimal(vars.get(&apos;expected_total&apos;)) : &apos;Incorrect total&apos;
  assert data.items.every { it.quantity==1 }
 }catch(Throwable e){AssertionResult.setFailure(true);AssertionResult.setFailureMessage(e.toString())}
 </stringProp>
           </JSR223Assertion>
-          <hashTree />
+          <hashTree/>
         </hashTree>
         <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Summary Report (load JTL offline)" enabled="false">
           <boolProp name="ResultCollector.error_logging">false</boolProp>
-          <stringProp name="filename" />
+          <objProp>
+            <name>saveConfig</name>
+            <value class="SampleSaveConfiguration">
+              <time>true</time>
+              <latency>true</latency>
+              <timestamp>true</timestamp>
+              <success>true</success>
+              <label>true</label>
+              <code>true</code>
+              <message>true</message>
+              <threadName>true</threadName>
+              <dataType>true</dataType>
+              <encoding>false</encoding>
+              <assertions>true</assertions>
+              <subresults>true</subresults>
+              <responseData>false</responseData>
+              <samplerData>false</samplerData>
+              <xml>false</xml>
+              <fieldNames>true</fieldNames>
+              <responseHeaders>false</responseHeaders>
+              <requestHeaders>false</requestHeaders>
+              <responseDataOnError>false</responseDataOnError>
+              <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+              <assertionsResultsToSave>0</assertionsResultsToSave>
+              <bytes>true</bytes>
+              <sentBytes>true</sentBytes>
+              <url>true</url>
+              <threadCounts>true</threadCounts>
+              <idleTime>true</idleTime>
+              <connectTime>true</connectTime>
+            </value>
+          </objProp>
+          <stringProp name="filename"></stringProp>
         </ResultCollector>
-        <hashTree />
-        <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="View Results Tree (load JTL offline)" enabled="false">
+        <hashTree/>
+        <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="View Results Tree (load JTL offline)">
           <boolProp name="ResultCollector.error_logging">false</boolProp>
-          <stringProp name="filename" />
+          <objProp>
+            <name>saveConfig</name>
+            <value class="SampleSaveConfiguration">
+              <time>true</time>
+              <latency>true</latency>
+              <timestamp>true</timestamp>
+              <success>true</success>
+              <label>true</label>
+              <code>true</code>
+              <message>true</message>
+              <threadName>true</threadName>
+              <dataType>true</dataType>
+              <encoding>false</encoding>
+              <assertions>true</assertions>
+              <subresults>true</subresults>
+              <responseData>false</responseData>
+              <samplerData>false</samplerData>
+              <xml>false</xml>
+              <fieldNames>true</fieldNames>
+              <responseHeaders>false</responseHeaders>
+              <requestHeaders>false</requestHeaders>
+              <responseDataOnError>false</responseDataOnError>
+              <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+              <assertionsResultsToSave>0</assertionsResultsToSave>
+              <bytes>true</bytes>
+              <sentBytes>true</sentBytes>
+              <url>true</url>
+              <threadCounts>true</threadCounts>
+              <idleTime>true</idleTime>
+              <connectTime>true</connectTime>
+            </value>
+          </objProp>
+          <stringProp name="filename"></stringProp>
         </ResultCollector>
-        <hashTree />
+        <hashTree/>
         <ResultCollector guiclass="GraphVisualizer" testclass="ResultCollector" testname="Graph Results (load JTL offline)" enabled="false">
           <boolProp name="ResultCollector.error_logging">false</boolProp>
-          <stringProp name="filename" />
+          <objProp>
+            <name>saveConfig</name>
+            <value class="SampleSaveConfiguration">
+              <time>true</time>
+              <latency>true</latency>
+              <timestamp>true</timestamp>
+              <success>true</success>
+              <label>true</label>
+              <code>true</code>
+              <message>true</message>
+              <threadName>true</threadName>
+              <dataType>true</dataType>
+              <encoding>false</encoding>
+              <assertions>true</assertions>
+              <subresults>true</subresults>
+              <responseData>false</responseData>
+              <samplerData>false</samplerData>
+              <xml>false</xml>
+              <fieldNames>true</fieldNames>
+              <responseHeaders>false</responseHeaders>
+              <requestHeaders>false</requestHeaders>
+              <responseDataOnError>false</responseDataOnError>
+              <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+              <assertionsResultsToSave>0</assertionsResultsToSave>
+              <bytes>true</bytes>
+              <sentBytes>true</sentBytes>
+              <url>true</url>
+              <threadCounts>true</threadCounts>
+              <idleTime>true</idleTime>
+              <connectTime>true</connectTime>
+            </value>
+          </objProp>
+          <stringProp name="filename"></stringProp>
         </ResultCollector>
-        <hashTree />
+        <hashTree/>
       </hashTree>
     </hashTree>
   </hashTree>

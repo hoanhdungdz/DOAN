@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toMinorUnits, fromMinorUnits } from "../../../shared/money";
 import { Link, useLocation } from "react-router-dom";
 import { Trash2, ArrowRight, CheckCircle2 } from "lucide-react";
@@ -21,6 +21,9 @@ import {
 } from "../../../shared/checkoutStock";
 export default function CartCheckout({ checkout = false }) {
   const location = useLocation();
+  useLayoutEffect(() => {
+    if (!checkout) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [checkout, location.key]);
   const { user } = useSession();
   const editedRecipientFields = useRef(new Set());
   const [profileError, setProfileError] = useState("");

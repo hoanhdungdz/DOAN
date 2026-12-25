@@ -16,14 +16,19 @@ LOCAL_STORE_ORIGINS = (*LOCAL_HTTPS_ORIGINS, "http://localhost:5173", "http://12
 
 
 def storefront_urls(dev_origin, storefront, vnpay_return):
-    """Keep local browser returns on the same TLS host as the customer session."""
+    """Keep the customer session origin and use a hostname for VNPay QR returns.
+
+    The sandbox QR redirect drops the authority of literal loopback IP URLs.
+    localhost survives that redirect; the read-only callback then redirects to
+    the configured customer origin with an absolute URL.
+    """
     if dev_origin not in LOCAL_HTTPS_ORIGINS or storefront.rstrip("/") not in LOCAL_STORE_ORIGINS:
         return storefront, vnpay_return
     # Never infer a payment destination from request headers or a public tunnel.
     # Preserve absent or invalid paths for the existing VNPay configuration checks.
     for origin in LOCAL_STORE_ORIGINS:
         if vnpay_return.startswith(origin + "/"):
-            vnpay_return = dev_origin + vnpay_return[len(origin) :]
+            vnpay_return = "https://localhost:5173" + vnpay_return[len(origin) :]
             break
     return dev_origin, vnpay_return
 
